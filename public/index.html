@@ -1,0 +1,1121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ARMS Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #150e33;
+    --bg-glow-1: rgba(200,118,213,0.16);
+    --bg-glow-2: rgba(75,204,233,0.12);
+    --surface: #1e1547;
+    --surface-2: #281c5c;
+    --surface-hover: rgba(255,255,255,0.05);
+    --border: rgba(255,255,255,0.10);
+    --text: #f5f3ff;
+    --muted: #a89fce;
+
+    --accent: #c876d5;
+    --accent-strong: #b45cc4;
+    --accent-light: rgba(200,118,213,0.18);
+    --accent-text: #e2a8ec;
+
+    --accent-2: #4bcce9;
+    --accent-2-strong: #22b8db;
+    --accent-2-light: rgba(75,204,233,0.18);
+    --accent-2-text: #9de7f7;
+
+    --good: #22c55e;
+    --good-light: rgba(34,197,94,0.16);
+    --good-text: #6ee7b7;
+
+    --bad: #ef4444;
+    --bad-light: rgba(239,68,68,0.16);
+    --bad-text: #fca5a5;
+
+    --warn: #f59e0b;
+    --warn-light: rgba(245,158,11,0.16);
+    --warn-text: #fcd34d;
+
+    --neutral-light: rgba(255,255,255,0.07);
+    --neutral-text: #d6d0f0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: 'Inter', sans-serif;
+    background: var(--bg);
+    background-image:
+      radial-gradient(ellipse 900px 500px at 15% -5%, rgba(75,204,233,0.08) 0%, transparent 55%),
+      radial-gradient(ellipse 1000px 600px at 85% 10%, var(--bg-glow-1) 0%, transparent 60%),
+      radial-gradient(ellipse 900px 700px at 50% 110%, var(--bg-glow-2) 0%, transparent 60%);
+    background-attachment: fixed;
+    color: var(--text);
+    min-height: 100vh;
+    margin: 0;
+  }
+  .display { font-family: 'Space Grotesk', sans-serif; }
+
+  #loading {
+    position: fixed; inset: 0; z-index: 999;
+    background: var(--bg);
+    background-image:
+      radial-gradient(ellipse 900px 500px at 85% 10%, var(--bg-glow-1) 0%, transparent 60%),
+      radial-gradient(ellipse 900px 700px at 15% 100%, var(--bg-glow-2) 0%, transparent 60%);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    transition: opacity 0.4s;
+  }
+  .spin {
+    width: 3rem; height: 3rem;
+    border: 4px solid var(--accent-light);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+    margin-bottom: 1rem;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .card {
+    position: relative;
+    z-index: 0;
+    background: linear-gradient(180deg, rgba(255,255,255,0.025) 0%, rgba(255,255,255,0) 100%), var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 1.5rem;
+    padding: 2rem 2.25rem;
+    box-shadow: 0 1px 0 rgba(255,255,255,0.05) inset, 0 12px 32px rgba(0,0,0,0.5);
+    overflow: hidden;
+  }
+  .card::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, var(--accent) 0%, #8f6fd8 50%, var(--accent-2) 100%);
+    opacity: 0.9;
+    z-index: 1;
+  }
+  .card::after {
+    content: "";
+    position: absolute;
+    top: -60%; right: -20%;
+    width: 320px; height: 320px;
+    background: radial-gradient(circle, var(--accent-2-light) 0%, transparent 70%);
+    pointer-events: none;
+    z-index: -1;
+  }
+  .card-hover { transition: box-shadow 0.2s, transform 0.2s, border-color 0.2s; }
+  .card-hover:hover {
+    box-shadow: 0 1px 0 rgba(255,255,255,0.06) inset, 0 14px 36px rgba(0,0,0,0.55), 0 0 0 1px var(--accent-2);
+    transform: translateY(-3px);
+    border-color: var(--accent-2);
+  }
+  .card-hover:hover::before { background: var(--accent-2); opacity: 1; }
+  .card-hover:hover::after { background: radial-gradient(circle, var(--accent-2-light) 0%, transparent 70%); }
+
+  .kpi-val {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 3rem;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--text);
+  }
+  .kpi-label { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+
+  .badge {
+    display: inline-block;
+    padding: 0.2rem 0.65rem;
+    border-radius: 9999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .badge-good { background: var(--good-light); color: var(--good-text); }
+  .badge-bad  { background: var(--bad-light);  color: var(--bad-text); }
+  .badge-warn { background: var(--warn-light); color: var(--warn-text); }
+  .badge-neutral { background: var(--neutral-light); color: var(--neutral-text); }
+
+  .tbl-wrap { overflow-x: auto; overflow-y: auto; max-height: 520px; }
+  .tbl-wrap::-webkit-scrollbar { width: 5px; height: 5px; }
+  .tbl-wrap::-webkit-scrollbar-thumb { background: #3a3b45; border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  thead { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+  th { padding: 0.75rem 1rem; font-weight: 600; color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; cursor: pointer; user-select: none; }
+  th:hover { color: var(--accent-text); }
+  td { padding: 0.7rem 1rem; border-bottom: 1px solid var(--border); vertical-align: middle; color: var(--text); white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--surface-hover); }
+
+  .prog-track { height: 7px; border-radius: 99px; background: rgba(255,255,255,0.08); overflow: hidden; }
+  .prog-fill   { height: 100%; border-radius: 99px; transition: width 0.6s ease; }
+
+  select, input[type="date"], input[type="text"], input[type="password"] {
+    font-family: 'Inter', sans-serif;
+    font-size: 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 9999px;
+    padding: 0.5rem 1rem;
+    background: var(--surface-2);
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    color-scheme: dark;
+  }
+  select:focus, input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(200,118,213,0.22); }
+  select option { background: var(--surface-2); color: var(--text); }
+
+  .section-title {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 1.1rem;
+    font-weight: 700;
+    margin-bottom: 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--text);
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+  .trainer-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    background: var(--accent-light);
+    color: var(--accent-text);
+    border-radius: 9999px;
+    padding: 0.3rem 0.9rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .btn-export {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    background: var(--accent);
+    color: white;
+    border: none;
+    border-radius: 9999px;
+    padding: 0.55rem 1.25rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.15s;
+    font-family: 'Inter', sans-serif;
+  }
+  .btn-export:hover { background: var(--accent-strong); transform: translateY(-1px); }
+  #switch-ar-btn:hover { background: var(--accent-2-strong); }
+  .btn-export:active { transform: scale(0.97); }
+  .btn-export:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .btn-sm { padding: 0.35rem 0.85rem; font-size: 0.73rem; }
+
+  .hidden { display: none !important; }
+
+  #ar-gate, #login-gate {
+    position: fixed; inset: 0; z-index: 998;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--bg);
+    background-image:
+      radial-gradient(ellipse 900px 500px at 85% 10%, var(--bg-glow-1) 0%, transparent 60%),
+      radial-gradient(ellipse 900px 700px at 15% 100%, var(--bg-glow-2) 0%, transparent 60%);
+  }
+  .gate-card { width: 380px; max-width: 90vw; }
+  .gate-card label { display:block; font-size:0.75rem; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-bottom:0.4rem; }
+  .gate-card select, .gate-card input { width: 100%; border-radius: 0.75rem; margin-bottom: 1rem; }
+  .btn-primary {
+    width: 100%;
+    background: var(--accent); color:#fff; border:none; border-radius:0.75rem;
+    padding:0.75rem 1rem; font-weight:600; font-size:0.9rem; cursor:pointer;
+    font-family:'Inter',sans-serif; transition: background .2s;
+  }
+  .btn-primary:hover { background: var(--accent-2-strong); }
+  .btn-primary:disabled { opacity:.5; cursor:not-allowed; }
+  .gate-error { color: var(--bad-text); font-size: 0.78rem; margin-top: -0.5rem; margin-bottom: 0.75rem; min-height: 1em; }
+  .gate-hint { color: var(--muted); font-size: 0.72rem; margin-top: -0.5rem; margin-bottom: 0.75rem; line-height:1.5; }
+
+  .container { max-width: 1880px; width: 98%; margin: 0 auto; padding: 1.75rem 0 3rem; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:1.5rem; flex-wrap:wrap; gap:0.75rem; }
+  .topbar h1 { font-size:1.4rem; margin:0; color: var(--text); }
+  .grid-gap { display:flex; flex-direction:column; gap:1.5rem; }
+  .filter-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(190px,1fr)); gap:1rem; align-items:end; }
+  .filter-field label { display:block; font-size:0.68rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-bottom:0.35rem; }
+  .filter-field select, .filter-field input { width:100%; }
+  .date-range { display:flex; gap:0.5rem; align-items:center; }
+  .date-range input[type="date"] { flex: 1 1 0; min-width: 0; padding-right: 0.6rem; }
+  .kpi-row { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px,1fr)); gap:1.25rem; }
+  .kpi-card {
+    display:flex; flex-direction:column; gap:0.6rem;
+    background: rgba(255,255,255,0.02);
+    border: 1px solid var(--border);
+    border-radius: 1rem;
+    padding: 1.25rem 1.4rem;
+  }
+  .card-header-row { display:flex; align-items:center; justify-content:space-between; margin-bottom:1.25rem; flex-wrap:wrap; gap:0.75rem; }
+  .audio-link { color: var(--accent-text); text-decoration:none; font-weight:600; display:inline-flex; align-items:center; gap:0.25rem; }
+  .audio-link:hover { text-decoration:underline; }
+  .icon-tick { color: var(--good); font-size:1.15rem; font-weight:800; }
+  .icon-cross { color: var(--bad); font-size:1.15rem; font-weight:800; }
+  .muted-dash { color: rgba(255,255,255,0.25); }
+  .footnote { font-size:0.72rem; color:var(--muted); margin-top:0.75rem; line-height:1.5; }
+  .empty-state { text-align:center; padding:2.5rem 1rem; color:var(--muted); font-size:0.85rem; }
+  .admin-badge { background: var(--warn-light); color: var(--warn-text); }
+  @media (max-width: 700px){ .container{padding:1.25rem;} .topbar h1{font-size:1.15rem;} }
+</style>
+</head>
+<body>
+
+<!-- ===================== LOADING (checking existing session) ===================== -->
+<div id="loading">
+  <div class="spin"></div>
+  <div class="loading-title display">ARMS</div>
+  <div id="loading-status" style="color:var(--muted);font-size:0.85rem;margin-top:0.35rem;">Starting up…</div>
+</div>
+
+<!-- ===================== LOGIN GATE (ID + optional password) ===================== -->
+<div id="login-gate" class="hidden">
+  <div class="card gate-card">
+    <div class="section-title"><span class="dot" style="background:var(--accent)"></span>Sign in</div>
+    <label for="login-id">Enter ID</label>
+    <input type="text" id="login-id" placeholder="Typing..." autocomplete="off">
+    <div id="login-password-wrap" class="hidden">
+      <label for="login-password">Password</label>
+      <input type="password" id="login-password" autocomplete="off">
+    </div>
+    <div id="login-error" class="gate-error"></div>
+    <!-- <div class="gate-hint">Type <b>User</b> for full admin access, or <b>AR</b> to view your own audits.</div> -->
+    <button class="btn-primary" id="login-continue">Continue</button>
+  </div>
+</div>
+
+<!-- ===================== AR NAME GATE ===================== -->
+<div id="ar-gate" class="hidden">
+  <div class="card gate-card">
+    <div class="section-title"><span class="dot" style="background:var(--accent)"></span>Enter your AR name</div>
+    <label for="ar-select">Audio Reviewer (AR)</label>
+    <select id="ar-select"></select>
+    <div id="ar-error" class="gate-error"></div>
+    <button class="btn-primary" id="ar-continue">View my dashboard</button>
+  </div>
+</div>
+
+<!-- ===================== DASHBOARD ===================== -->
+<div id="dashboard" class="container hidden">
+  <div class="topbar">
+    <h1 class="display">ARMS <span style="color:var(--muted);font-weight:500;font-size:0.9rem;">— Audio Review Monitoring for <span id="current-ar-label" style="color:var(--accent);font-weight:700;"></span></span></h1>
+    <button class="btn-export btn-sm" id="switch-ar-btn">Switch User</button>
+  </div>
+
+  <div class="grid-gap">
+
+    <!-- CARD 1: FILTERS -->
+    <div class="card card-hover">
+      <div class="section-title"><span class="dot" style="background:var(--accent)"></span>Filters</div>
+      <div class="filter-grid">
+        <div class="filter-field">
+          <label>AR Name</label>
+          <select id="f-ar"></select>
+        </div>
+        <div class="filter-field">
+          <label>Trainer Name</label>
+          <select id="f-trainer"><option value="">All trainers</option></select>
+        </div>
+        <div class="filter-field">
+          <label>Date range</label>
+          <div class="date-range">
+            <input type="date" id="f-start">
+            <span style="color:var(--muted)">–</span>
+            <input type="date" id="f-end">
+          </div>
+        </div>
+        <div class="filter-field">
+          <label>Status</label>
+          <select id="f-status">
+            <option value="">All</option>
+            <option value="received">Forms Received</option>
+            <option value="pending">Pending Forms</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <button class="btn-export" id="f-reset" style="width:100%;justify-content:center;">All Records</button>
+        </div>
+      </div>
+      <div id="schema-note" class="footnote" style="color:var(--warn-text);"></div>
+    </div>
+
+    <!-- CARD 2: AR AUDITS ASSIGNED -->
+    <div class="card card-hover">
+      <div class="card-header-row">
+        <div class="section-title" style="margin-bottom:0;"><span class="dot" style="background:var(--good)"></span>AR Audits Assigned</div>
+        <button class="btn-export btn-sm" id="export-csv">Export CSV</button>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>AR Name</th>
+              <th>Trainer Name</th>
+              <th>Pair</th>
+              <th>District</th>
+              <th>Date</th>
+              <th>Teaching Audio</th>
+              <th>Registration 1</th>
+              <th>Registration 2</th>
+              <th>Registration 3</th>
+              <th>Registration 4</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="audits-tbody"></tbody>
+        </table>
+      </div>
+      <div id="audits-empty" class="empty-state hidden">No audits match the current filters.</div>
+      <div class="footnote">Click ▶ Play to open an audio in a new tab. Tick = a matching audio review form was found (same trainer, same date, reviewed by this AR). Cross = Teaching Audio was assigned but no matching form yet. A blank dash (no icon) means the row has no Teaching Audio — only Registration audios — and hasn't been matched yet; it isn't counted as "Pending" since Pending Forms tracks Teaching Audio only. Rows with no Teaching Audio and no Registration 1–4 at all are hidden automatically. "Total Assigned Audits" / "Forms Received" / "Pending Forms" below count only rows that have a real Teaching Audio link. "Total Registration Audits" is a separate count of Registration 1–4 links found across the filtered rows; "Registration Forms" counts registration-only rows that got matched.</div>
+    </div>
+
+    <!-- CARD 3: AR LOGS -->
+    <div class="card card-hover">
+      <div class="card-header-row">
+        <div class="section-title" style="margin-bottom:0;"><span class="dot" style="background:var(--accent)"></span>AR Logs</div>
+        <button class="btn-export btn-sm" id="clear-all-logs">Clear All</button>
+      </div>
+      <div class="tbl-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Trainer Name</th>
+              <th>Pair</th>
+              <th>Date</th>
+              <th>Teaching Audio</th>
+              <th>Registration Audio</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="logs-tbody"></tbody>
+        </table>
+      </div>
+      <div id="logs-empty" class="empty-state hidden">No links opened yet. Click ▶ Play on a Teaching Audio or Registration link above and it will show up here.</div>
+      <div class="footnote">This is a personal checklist saved in your browser — it's not part of the database. When you open an audio link above, it's logged here as "Link opened" so you remember which ones you've already reviewed. Once the row in "AR Audits Assigned" shows a tick (✓), your form has been received — click Clear on that row here to check it off your list.</div>
+    </div>
+
+    <!-- CARD 4: REPORT -->
+    <div class="card card-hover">
+      <div class="card-header-row">
+        <div class="section-title" style="margin-bottom:0;"><span class="dot" style="background:var(--warn)"></span>Report</div>
+        <button class="btn-export btn-sm" id="export-all-ar">Export All AR (Excel)</button>
+      </div>
+      <div class="kpi-row">
+        <div class="kpi-card">
+          <div class="kpi-label" style="color:var(--muted)">Total Assigned Audits</div>
+          <div class="kpi-val" id="kpi-total">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" style="color:var(--accent-text)">Total Registration Audits</div>
+          <div class="kpi-val" id="kpi-total-reg" style="color:var(--accent-text)">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" style="color:var(--good-text)">Registration Forms</div>
+          <div class="kpi-val" id="kpi-reg-forms" style="color:var(--good)">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" style="color:var(--good-text)">Forms Received</div>
+          <div class="kpi-val" id="kpi-received" style="color:var(--good)">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" style="color:var(--bad-text)">Pending Forms</div>
+          <div class="kpi-val" id="kpi-pending" style="color:var(--bad)">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" style="color:var(--muted)">Percentage</div>
+          <div class="kpi-val" id="kpi-pct">0%</div>
+          <div class="prog-track"><div class="prog-fill" id="kpi-pct-fill" style="width:0%; background:var(--accent);"></div></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+/* ============================================================================
+   ARMS Dashboard — frontend only. All data comes from the Node.js/Express
+   API (server.js + db.js + routes/) instead of an in-browser SQLite file.
+   The server reads ARMS_Data.db directly off disk, and is the single
+   source of truth for every matching rule (AR normalization, review
+   matching, date normalization, placeholder detection, etc.) — see
+   db.js for the authoritative rule list. This file only renders what the
+   API returns and handles login/session state.
+
+   AUTH:
+     - Typing "User" then the password -> POST /api/auth/login-admin.
+       The password is checked ONLY on the server (see routes/auth.js /
+       .env) — it is never present in this file or any response, so it
+       can't be read out of "view source" the way a client-side-only check
+       could be.
+     - Typing "AR" or "ar" -> no password; the actual AR name is submitted
+       via POST /api/auth/login-ar, validated server-side against the real
+       AR list, and the session is pinned to that exact AR. The server
+       enforces this on every /api/audits call — a restricted user cannot
+       view another AR's data by editing the URL.
+     - GET /api/auth/session lets a page refresh resume the existing login
+       (via the session cookie) without forcing a re-login.
+   ========================================================================== */
+
+const $ = (id) => document.getElementById(id);
+const ALL_ARS_TOKEN = 'ALL';
+
+let isAdmin = false;
+let currentAR = null;       // display name of the AR currently being viewed
+let allARs = [];            // full AR name list (admin: from /all-ar-datasets or /ars; ar-role: just their own)
+let arDatasets = {};        // admin only: { [arName]: rows[] } cached from /api/all-ar-datasets
+let dataset = [];           // rows currently in view (before UI filters)
+let loginStage = 'id';      // 'id' -> 'password' (admin path only)
+
+function norm(v){ return (v===null||v===undefined) ? '' : String(v).trim(); }
+function normLower(v){ return norm(v).toLowerCase(); }
+function normalizeAR(v){
+  return norm(v).toLowerCase().replace(/[_\-]+/g,' ').replace(/\s+/g,' ').trim();
+}
+function pad2(n){ return String(n).padStart(2,'0'); }
+function normalizeDate(raw){
+  let v = norm(raw);
+  if(!v) return '';
+  v = v.split('T')[0].split(' ')[0].trim();
+  if(!v) return '';
+  let m;
+  m = v.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})$/);
+  if(m) return `${m[1]}-${pad2(m[2])}-${pad2(m[3])}`;
+  m = v.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  if(m){
+    const a = parseInt(m[1],10), b = parseInt(m[2],10), y = m[3];
+    if(a > 12 && b <= 12) return `${y}-${pad2(b)}-${pad2(a)}`;
+    return `${y}-${pad2(a)}-${pad2(b)}`;
+  }
+  m = v.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+  if(m) return `${m[3]}-${pad2(m[1])}-${pad2(m[2])}`;
+  const d = new Date(v);
+  if(!isNaN(d.getTime())){
+    return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`;
+  }
+  return v.toLowerCase();
+}
+function formatDateDisplay(raw){
+  return normalizeDate(raw) || '—';
+}
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+async function apiFetch(url, opts){
+  const res = await fetch(url, Object.assign({ credentials: 'same-origin' }, opts || {}));
+  let data = null;
+  try { data = await res.json(); } catch(e) { /* no body */ }
+  if(!res.ok){
+    const msg = (data && data.error) ? data.error : ('Request failed (' + res.status + ')');
+    throw new Error(msg);
+  }
+  return data;
+}
+
+/* ---------------------------- Boot: resume session or show login ---------------------------- */
+
+async function boot(){
+  try{
+    const session = await apiFetch('/api/auth/session');
+    if(session.role === 'admin'){
+      await resumeAdmin();
+    } else if(session.role === 'ar'){
+      await resumeAr(session.ar);
+    } else {
+      showLoginGate();
+    }
+  } catch(e){
+    console.error(e);
+    $('loading-status').textContent = 'Could not reach the server. Check that it is running and reload.';
+  }
+}
+
+async function resumeAdmin(){
+  isAdmin = true;
+  await loadAdminData();
+  finishLoadingScreen();
+  enterAdminDashboard();
+}
+
+async function resumeAr(arName){
+  isAdmin = false;
+  currentAR = arName;
+  allARs = [arName];
+  finishLoadingScreen();
+  await enterDashboard(arName);
+}
+
+function finishLoadingScreen(){
+  document.getElementById('loading').style.opacity = '0';
+  setTimeout(()=>{ document.getElementById('loading').classList.add('hidden'); }, 300);
+}
+
+boot();
+
+/* ---------------------------- Login gate (User/AR) ---------------------------- */
+
+function resetLoginGate(){
+  loginStage = 'id';
+  $('login-id').value = '';
+  $('login-id').disabled = false;
+  $('login-password').value = '';
+  $('login-password-wrap').classList.add('hidden');
+  $('login-continue').textContent = 'Continue';
+  $('login-error').textContent = '';
+}
+
+function showLoginGate(){
+  $('ar-gate').classList.add('hidden');
+  $('dashboard').classList.add('hidden');
+  resetLoginGate();
+  finishLoadingScreen();
+  $('login-gate').classList.remove('hidden');
+  $('login-id').focus();
+}
+
+async function handleLoginContinue(){
+  $('login-error').textContent = '';
+
+  if(loginStage === 'id'){
+    const idVal = normLower($('login-id').value);
+
+    if(idVal === 'user'){
+      loginStage = 'password';
+      $('login-password-wrap').classList.remove('hidden');
+      $('login-id').disabled = true;
+      $('login-continue').textContent = 'Sign in';
+      $('login-password').focus();
+      return;
+    }
+
+    if(idVal === 'ar'){
+      try{
+        const { ars } = await apiFetch('/api/ars');
+        allARs = ars;
+        const sel = $('ar-select');
+        sel.innerHTML = allARs.length
+          ? allARs.map(a=>`<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('')
+          : `<option value="">No AR names found</option>`;
+        $('login-gate').classList.add('hidden');
+        $('ar-gate').classList.remove('hidden');
+      } catch(e){
+        $('login-error').textContent = e.message;
+      }
+      return;
+    }
+
+    $('login-error').textContent = 'Enter "User" or "AR".';
+    return;
+  }
+
+  // loginStage === 'password'
+  const pwd = $('login-password').value;
+  try{
+    await apiFetch('/api/auth/login-admin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pwd })
+    });
+    $('login-gate').classList.add('hidden');
+    $('loading').classList.remove('hidden');
+    $('loading').style.opacity = '1';
+    $('loading-status').textContent = 'Loading all AR data…';
+    await loadAdminData();
+    finishLoadingScreen();
+    enterAdminDashboard();
+  } catch(e){
+    $('login-error').textContent = e.message;
+  }
+}
+
+$('login-continue').addEventListener('click', handleLoginContinue);
+$('login-id').addEventListener('keydown', e=>{ if(e.key === 'Enter') handleLoginContinue(); });
+$('login-password').addEventListener('keydown', e=>{ if(e.key === 'Enter') handleLoginContinue(); });
+
+/* ---------------------------- AR gate ---------------------------- */
+
+$('ar-continue').addEventListener('click', async ()=>{
+  const ar = $('ar-select').value;
+  if(!ar){ $('ar-error').textContent = 'Please select an AR name.'; return; }
+  $('ar-error').textContent = '';
+  try{
+    const res = await apiFetch('/api/auth/login-ar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ar })
+    });
+    isAdmin = false;
+    allARs = [res.ar];
+    $('ar-gate').classList.add('hidden');
+    await enterDashboard(res.ar);
+  } catch(e){
+    $('ar-error').textContent = e.message;
+  }
+});
+
+$('switch-ar-btn').addEventListener('click', async ()=>{
+  try{ await apiFetch('/api/auth/logout', { method: 'POST' }); } catch(e){ /* ignore */ }
+  arDatasets = {};
+  dataset = [];
+  $('dashboard').classList.add('hidden');
+  showLoginGate();
+});
+
+/* ---------------------------- Data loading ---------------------------- */
+
+async function loadAdminData(){
+  const res = await apiFetch('/api/all-ar-datasets');
+  allARs = res.ars;
+  arDatasets = res.byAr;
+  applySchemaNote(res.schemaNote);
+}
+
+function applySchemaNote(text){
+  const note = $('schema-note');
+  if(note) note.textContent = text || '';
+}
+
+function populateFARFilterPlain(arName){
+  const fSel = $('f-ar');
+  fSel.innerHTML = `<option value="${escapeHtml(arName)}">${escapeHtml(arName)}</option>`;
+}
+function populateFARFilterAdmin(){
+  const fSel = $('f-ar');
+  fSel.innerHTML = `<option value="${ALL_ARS_TOKEN}">All ARs</option>` +
+    allARs.map(a=>`<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
+}
+
+function updateExportVisibility(){
+  const csvBtn = $('export-csv');
+  const xlsxBtn = $('export-all-ar');
+  if(csvBtn) csvBtn.classList.toggle('hidden', !isAdmin);
+  if(xlsxBtn) xlsxBtn.classList.toggle('hidden', !isAdmin);
+}
+
+function buildDatasetForAR(arName){
+  if(isAdmin){
+    if(arName === ALL_ARS_TOKEN){
+      dataset = allARs.reduce((acc, ar) => acc.concat(arDatasets[ar] || []), []);
+    } else {
+      dataset = arDatasets[arName] || [];
+    }
+  }
+  // (non-admin dataset is set directly in enterDashboard() from the server response)
+}
+
+async function enterDashboard(arName){
+  isAdmin = false;
+  currentAR = arName;
+  $('current-ar-label').textContent = arName;
+  populateFARFilterPlain(arName);
+  try{
+    const res = await apiFetch('/api/audits?ar=' + encodeURIComponent(arName));
+    dataset = res.rows;
+    applySchemaNote(res.schemaNote);
+  } catch(e){
+    dataset = [];
+    alert('Could not load audits: ' + e.message);
+  }
+  populateTrainerFilter();
+  resetFilters();
+  applyFilters();
+  renderLogsCard();
+  updateExportVisibility();
+  $('dashboard').classList.remove('hidden');
+}
+
+function enterAdminDashboard(){
+  isAdmin = true;
+  currentAR = ALL_ARS_TOKEN;
+  $('current-ar-label').innerHTML = 'All ARs <span class="badge admin-badge" style="margin-left:0.4rem;">Admin</span>';
+  populateFARFilterAdmin();
+  $('f-ar').value = ALL_ARS_TOKEN;
+  buildDatasetForAR(ALL_ARS_TOKEN);
+  populateTrainerFilter();
+  resetFilters();
+  applyFilters();
+  renderLogsCard();
+  updateExportVisibility();
+  $('dashboard').classList.remove('hidden');
+}
+
+/* ---------------------------- Filters ---------------------------- */
+
+function populateTrainerFilter(){
+  const sel = $('f-trainer');
+  const names = [...new Set(dataset.map(r => r.trainer_name).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  sel.innerHTML = '<option value="">All trainers</option>' +
+    names.map(t=>`<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+}
+
+function resetFilters(){
+  $('f-trainer').value = '';
+  $('f-start').value = '';
+  $('f-end').value = '';
+  $('f-status').value = '';
+}
+
+$('f-ar').addEventListener('change', ()=>{
+  if(!isAdmin) return; // restricted users only ever have their own single AR in this dropdown
+  const ar = $('f-ar').value;
+  currentAR = ar;
+  if(ar === ALL_ARS_TOKEN){
+    $('current-ar-label').innerHTML = 'All ARs <span class="badge admin-badge" style="margin-left:0.4rem;">Admin</span>';
+  } else {
+    $('current-ar-label').textContent = ar;
+  }
+  buildDatasetForAR(ar);
+  populateTrainerFilter();
+  applyFilters();
+  renderLogsCard();
+});
+$('f-trainer').addEventListener('change', applyFilters);
+$('f-start').addEventListener('change', applyFilters);
+$('f-end').addEventListener('change', applyFilters);
+$('f-status').addEventListener('change', applyFilters);
+$('f-reset').addEventListener('click', ()=>{ resetFilters(); applyFilters(); });
+
+function applyFilters(){
+  const trainer = $('f-trainer').value;
+  const start = $('f-start').value;
+  const end = $('f-end').value;
+  const status = $('f-status').value;
+
+  const filtered = dataset.filter(row=>{
+    if(trainer && normLower(row.trainer_name) !== normLower(trainer)) return false;
+    if(start && row.date && normalizeDate(row.date) < start) return false;
+    if(end && row.date && normalizeDate(row.date) > end) return false;
+    if(status === 'received' && row.status !== 'received') return false;
+    if(status === 'pending' && !(row.teachingAssigned && row.status === 'pending')) return false;
+    return true;
+  });
+
+  renderTable(filtered);
+  renderReport(filtered);
+  window._lastFiltered = filtered;
+}
+
+/* ---------------------------- AR Logs (Card 3) ---------------------------- */
+
+const AR_LOGS_STORAGE_KEY = 'arms_ar_logs_v1';
+
+function loadAllLogs(){
+  try{
+    const raw = localStorage.getItem(AR_LOGS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch(e){ return {}; }
+}
+function saveAllLogs(all){
+  try{ localStorage.setItem(AR_LOGS_STORAGE_KEY, JSON.stringify(all)); }
+  catch(e){ console.error('Could not save AR Logs:', e); }
+}
+
+function logAudioOpen(rowId, slot, trainerName, pair, dateStr){
+  if(!currentAR || currentAR === ALL_ARS_TOKEN) return;
+  const all = loadAllLogs();
+  const arKey = normalizeAR(currentAR);
+  if(!all[arKey]) all[arKey] = {};
+  const now = new Date().toISOString();
+  const existing = all[arKey][rowId] || {
+    trainerName, pair, date: dateStr,
+    teachingOpened: false, regOpened: false,
+    firstOpenedAt: now
+  };
+  existing.trainerName = trainerName;
+  existing.pair = pair;
+  existing.date = dateStr;
+  if(slot === 'teaching') existing.teachingOpened = true;
+  else existing.regOpened = true;
+  existing.lastOpenedAt = now;
+  all[arKey][rowId] = existing;
+  saveAllLogs(all);
+  renderLogsCard();
+}
+
+function clearLogRow(rowId){
+  if(!currentAR) return;
+  const all = loadAllLogs();
+  const arKey = normalizeAR(currentAR);
+  if(all[arKey] && all[arKey][rowId] !== undefined){
+    delete all[arKey][rowId];
+    saveAllLogs(all);
+  }
+  renderLogsCard();
+}
+
+function clearAllLogsForCurrentAR(){
+  if(!currentAR) return;
+  const all = loadAllLogs();
+  const arKey = normalizeAR(currentAR);
+  all[arKey] = {};
+  saveAllLogs(all);
+  renderLogsCard();
+}
+
+function renderLogsCard(){
+  const tbody = $('logs-tbody');
+  const empty = $('logs-empty');
+  if(!tbody || !empty) return;
+
+  if(currentAR === ALL_ARS_TOKEN){
+    tbody.innerHTML = '';
+    empty.textContent = 'Switch to a single AR to see their opened-link checklist.';
+    empty.classList.remove('hidden');
+    return;
+  }
+
+  const all = loadAllLogs();
+  const arKey = currentAR ? normalizeAR(currentAR) : null;
+  const entries = (arKey && all[arKey]) ? Object.entries(all[arKey]) : [];
+
+  if(entries.length === 0){
+    tbody.innerHTML = '';
+    empty.textContent = 'No links opened yet. Click ▶ Play on a Teaching Audio or Registration link above and it will show up here.';
+    empty.classList.remove('hidden');
+    return;
+  }
+  empty.classList.add('hidden');
+
+  entries.sort((a,b)=>{
+    const ta = new Date(a[1].lastOpenedAt || a[1].firstOpenedAt || 0).getTime();
+    const tb = new Date(b[1].lastOpenedAt || b[1].firstOpenedAt || 0).getTime();
+    return tb - ta;
+  });
+
+  tbody.innerHTML = entries.map(([rowId, log])=>{
+    const openedBadge = '<span class="badge badge-good">Link opened</span>';
+    const dash = '<span class="muted-dash">—</span>';
+    return `<tr>
+      <td>${escapeHtml(log.trainerName || '')}</td>
+      <td>${escapeHtml(log.pair || '') || dash}</td>
+      <td>${escapeHtml(formatDateDisplay(log.date))}</td>
+      <td>${log.teachingOpened ? openedBadge : dash}</td>
+      <td>${log.regOpened ? openedBadge : dash}</td>
+      <td><button class="btn-export btn-sm" onclick="${escapeHtml(`clearLogRow(${JSON.stringify(String(rowId))})`)}">Clear</button></td>
+    </tr>`;
+  }).join('');
+}
+
+$('clear-all-logs').addEventListener('click', ()=>{
+  if(!currentAR || currentAR === ALL_ARS_TOKEN) return;
+  if(confirm('Clear your entire AR Logs list for ' + currentAR + '? This only removes your personal checklist — it does not change anything in the database.')){
+    clearAllLogsForCurrentAR();
+  }
+});
+
+/* ---------------------------- Table rendering ---------------------------- */
+
+function audioCell(value, assigned, logMeta){
+  if(!assigned) return '<span class="muted-dash">—</span>';
+  if(/^https?:\/\//i.test(value)){
+    let onclickAttr = '';
+    if(logMeta){
+      const call = `logAudioOpen(${JSON.stringify(logMeta.rowId)}, ${JSON.stringify(logMeta.slot)}, ${JSON.stringify(logMeta.trainerName)}, ${JSON.stringify(logMeta.pair)}, ${JSON.stringify(logMeta.date)})`;
+      onclickAttr = ` onclick="${escapeHtml(call)}"`;
+    }
+    return `<a class="audio-link" href="${escapeHtml(value)}" target="_blank" rel="noopener"${onclickAttr}>▶ Play</a>`;
+  }
+  const short = value.length > 18 ? value.slice(0,18)+'…' : value;
+  return `<span class="badge badge-neutral" title="${escapeHtml(value)}">${escapeHtml(short)}</span>`;
+}
+
+function renderTable(rows){
+  const tbody = $('audits-tbody');
+  if(rows.length === 0){
+    tbody.innerHTML = '';
+    $('audits-empty').classList.remove('hidden');
+    return;
+  }
+  $('audits-empty').classList.add('hidden');
+
+  tbody.innerHTML = rows.map(row=>{
+    let mark;
+    if(row.status === 'received'){
+      mark = '<span class="icon-tick">✓</span>';
+    } else if(row.teachingAssigned){
+      mark = '<span class="icon-cross">✗</span>';
+    } else {
+      mark = '<span class="muted-dash">—</span>';
+    }
+    const regCells = row.registrations.map(r=>{
+      const meta = { rowId: row.id, slot: 'reg'+r.n, trainerName: row.trainer_name, pair: row.pair, date: row.date };
+      return `<td>${audioCell(r.value, r.assigned, meta)}</td>`;
+    }).join('');
+    return `<tr>
+      <td><span class="trainer-chip">${escapeHtml(row.ar)}</span></td>
+      <td>${escapeHtml(row.trainer_name)}</td>
+      <td>${escapeHtml(row.pair) || '<span class="muted-dash">—</span>'}</td>
+      <td>${escapeHtml(row.district) || '<span class="muted-dash">—</span>'}</td>
+      <td>${escapeHtml(formatDateDisplay(row.date))}</td>
+      <td>${audioCell(row.teaching_audio, row.teachingAssigned, { rowId: row.id, slot: 'teaching', trainerName: row.trainer_name, pair: row.pair, date: row.date })}</td>
+      ${regCells}
+      <td>${mark}</td>
+    </tr>`;
+  }).join('');
+}
+
+function renderReport(rows){
+  const teachingRows = rows.filter(r=>r.teachingAssigned);
+  const total = teachingRows.length;
+  const totalReg = rows.reduce((s,r)=>s+r.regAssignedCount,0);
+  const received = teachingRows.filter(r=>r.status==='received').length;
+  const pending = total - received;
+  const pct = total > 0 ? Math.round((received/total)*1000)/10 : 0;
+  const regFormsReceived = rows.filter(r =>
+    !r.teachingAssigned && r.regAssignedCount > 0 && r.status === 'received'
+  ).length;
+
+  $('kpi-total').textContent = total;
+  $('kpi-total-reg').textContent = totalReg;
+  $('kpi-reg-forms').textContent = regFormsReceived;
+  $('kpi-received').textContent = received;
+  $('kpi-pending').textContent = pending;
+  $('kpi-pct').textContent = pct + '%';
+  $('kpi-pct-fill').style.width = pct + '%';
+  $('kpi-pct-fill').style.background = pct >= 75 ? 'var(--good)' : (pct >= 40 ? 'var(--warn)' : 'var(--bad)');
+}
+
+/* ---------------------------- Export ---------------------------- */
+
+$('export-csv').addEventListener('click', ()=>{
+  if(!isAdmin) return;
+  const rows = window._lastFiltered || [];
+  const header = ['AR Name','Trainer Name','Pair','District','Date','Teaching Audio','Registration 1','Registration 2','Registration 3','Registration 4','Total Units','Status'];
+  const lines = [header.join(',')];
+  rows.forEach(r=>{
+    const line = [
+      r.ar, r.trainer_name, r.pair, r.district, formatDateDisplay(r.date),
+      r.teachingAssigned ? 'Assigned' : '—',
+      r.registrations[0].assigned ? 'Assigned' : '—',
+      r.registrations[1].assigned ? 'Assigned' : '—',
+      r.registrations[2].assigned ? 'Assigned' : '—',
+      r.registrations[3].assigned ? 'Assigned' : '—',
+      r.units, r.status
+    ].map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',');
+    lines.push(line);
+  });
+  const blob = new Blob([lines.join('\n')], { type:'text/csv' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'arms_audits_export.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+function sanitizeSheetName(name){
+  let s = String(name || 'AR').replace(/[\\\/\?\*\[\]:]/g, ' ').trim();
+  if(!s) s = 'AR';
+  return s.slice(0, 31);
+}
+function uniqueSheetName(base, usedSheetNames){
+  let name = sanitizeSheetName(base);
+  let n = 2;
+  while(usedSheetNames.has(name)){
+    const suffix = ' (' + n + ')';
+    name = sanitizeSheetName(base).slice(0, 31 - suffix.length) + suffix;
+    n++;
+  }
+  usedSheetNames.add(name);
+  return name;
+}
+function rowsToSheetData(rows){
+  const sheetData = [
+    ['AR Name','Trainer Name','Pair','District','Date','Teaching Audio','Registration 1','Registration 2','Registration 3','Registration 4','Total Units','Status']
+  ];
+  rows.forEach(r=>{
+    sheetData.push([
+      r.ar, r.trainer_name, r.pair, r.district, formatDateDisplay(r.date),
+      r.teachingAssigned ? r.teaching_audio : '—',
+      r.registrations[0].assigned ? r.registrations[0].value : '—',
+      r.registrations[1].assigned ? r.registrations[1].value : '—',
+      r.registrations[2].assigned ? r.registrations[2].value : '—',
+      r.registrations[3].assigned ? r.registrations[3].value : '—',
+      r.units,
+      r.status === 'received' ? 'Received' : 'Pending'
+    ]);
+  });
+  return sheetData;
+}
+const AUDIO_LINK_COLS = [5, 6, 7, 8, 9];
+function addHyperlinks(ws, sheetData){
+  for(let r = 1; r < sheetData.length; r++){
+    AUDIO_LINK_COLS.forEach(c=>{
+      const val = sheetData[r][c];
+      if(typeof val === 'string' && /^https?:\/\//i.test(val)){
+        const ref = XLSX.utils.encode_cell({ r, c });
+        if(ws[ref]) ws[ref].l = { Target: val, Tooltip: 'Open audio' };
+      }
+    });
+  }
+}
+const SHEET_COL_WIDTHS = [
+  {wch:18},{wch:22},{wch:14},{wch:14},{wch:12},
+  {wch:38},{wch:38},{wch:38},{wch:38},{wch:38},{wch:10},{wch:10}
+];
+function appendAuditSheet(wb, usedSheetNames, sheetNameBase, rows){
+  const sheetData = rowsToSheetData(rows);
+  const ws = XLSX.utils.aoa_to_sheet(sheetData);
+  ws['!cols'] = SHEET_COL_WIDTHS;
+  addHyperlinks(ws, sheetData);
+  const sheetName = uniqueSheetName(sheetNameBase, usedSheetNames);
+  XLSX.utils.book_append_sheet(wb, ws, sheetName);
+}
+
+$('export-all-ar').addEventListener('click', async ()=>{
+  if(!isAdmin) return;
+  if(typeof XLSX === 'undefined'){
+    alert('Excel export library did not load — check your internet connection and try again.');
+    return;
+  }
+  if(!allARs.length){
+    alert('No AR names found to export.');
+    return;
+  }
+
+  const wb = XLSX.utils.book_new();
+  const summaryRows = [
+    ['AR Name','Total Assigned Audits','Total Registration Audits','Registration Forms','Forms Received','Pending Forms','Percentage']
+  ];
+  const usedSheetNames = new Set();
+
+  allARs.forEach(arName=>{
+    const rows = arDatasets[arName] || [];
+
+    const receivedRows = rows.filter(r => r.status === 'received');
+    const pendingRows  = rows.filter(r => r.status !== 'received');
+
+    appendAuditSheet(wb, usedSheetNames, arName + ' - Received', receivedRows);
+    appendAuditSheet(wb, usedSheetNames, arName + ' - Pending', pendingRows);
+
+    const teachingRows = rows.filter(r=>r.teachingAssigned);
+    const total = teachingRows.length;
+    const totalReg = rows.reduce((s,r)=>s+r.regAssignedCount,0);
+    const received = teachingRows.filter(r=>r.status==='received').length;
+    const pending = total - received;
+    const pct = total > 0 ? Math.round((received/total)*1000)/10 : 0;
+    const regFormsReceived = rows.filter(r =>
+      !r.teachingAssigned && r.regAssignedCount > 0 && r.status === 'received'
+    ).length;
+    summaryRows.push([arName, total, totalReg, regFormsReceived, received, pending, pct + '%']);
+  });
+
+  const summaryWs = XLSX.utils.aoa_to_sheet(summaryRows);
+  summaryWs['!cols'] = [{wch:22},{wch:20},{wch:22},{wch:18},{wch:16},{wch:14},{wch:12}];
+  XLSX.utils.book_append_sheet(wb, summaryWs, 'Summary');
+  wb.SheetNames.unshift(wb.SheetNames.pop());
+
+  XLSX.writeFile(wb, 'arms_all_ar_export.xlsx');
+});
+</script>
+</body>
+</html>
