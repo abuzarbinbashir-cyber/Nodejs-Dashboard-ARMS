@@ -44,6 +44,18 @@ function normLower(v) {
 function normalizeAR(v) {
   return norm(v).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
+// Used ONLY when matching audio_review_sspa.trainer_name against
+// assigned_audits.trainer_name for the tick/cross decision. Trainer names
+// typed into review forms sometimes drop a trailing suffix that's present
+// in the official name (e.g. official "Zoha_Akhtar_SBBU_S" gets submitted
+// as "Zoha_Akhtar_sbbu") — case differs and the trailing "_S" is missing.
+// This does NOT affect AR ownership, trainer filters, or what's displayed
+// in the table — those all still use the exact original trainer_name.
+function normalizeTrainerNameForMatch(v) {
+  let s = norm(v).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/\s+s$/, ''); // drop a single trailing standalone "s" token
+  return s;
+}
 
 const NO_AUDIO_PLACEHOLDERS = new Set([
   'no audio', 'n/a', 'na', 'none', 'null', 'nil', 'not available',
@@ -167,10 +179,14 @@ function computeDatasetForAR(arName) {
 
   if (assigned.length === 0) return [];
 
-  // Review match: AR + trainer_name + Date, all three required.
+  // Review match: AR + trainer_name + Date, all three required. Trainer
+  // name comparison here uses normalizeTrainerNameForMatch() (tolerant of
+  // case/underscore/suffix differences), NOT plain normLower(), since
+  // review-form trainer names are manually typed and drift from the
+  // official assigned_audits.trainer_name spelling.
   const reviews = getAllAudioReviews().filter(r => normalizeAR(r.Audio_reviewer_name) === arKey);
   const reviewKeySet = new Set(
-    reviews.map(r => normLower(r.trainer_name) + '|' + normalizeDate(r.review_date))
+    reviews.map(r => normalizeTrainerNameForMatch(r.trainer_name) + '|' + normalizeDate(r.review_date))
   );
 
   const rows = assigned.map(row => {
@@ -183,7 +199,7 @@ function computeDatasetForAR(arName) {
     const regAssignedCount = regs.filter(r => r.assigned).length;
     const units = (teachingAssigned ? 1 : 0) + regAssignedCount;
 
-    const matched = reviewKeySet.has(normLower(row.trainer_name) + '|' + normalizeDate(row.date));
+    const matched = reviewKeySet.has(normalizeTrainerNameForMatch(row.trainer_name) + '|' + normalizeDate(row.date));
 
     return {
       id: row.id,
