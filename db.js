@@ -44,17 +44,60 @@ function normLower(v) {
 function normalizeAR(v) {
   return norm(v).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
+
 // Used ONLY when matching audio_review_sspa.trainer_name against
-// assigned_audits.trainer_name for the tick/cross decision. Trainer names
-// typed into review forms sometimes drop a trailing suffix that's present
-// in the official name (e.g. official "Zoha_Akhtar_SBBU_S" gets submitted
-// as "Zoha_Akhtar_sbbu") — case differs and the trailing "_S" is missing.
-// This does NOT affect AR ownership, trainer filters, or what's displayed
-// in the table — those all still use the exact original trainer_name.
-function normalizeTrainerNameForMatch(v) {
-  let s = norm(v).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
-  s = s.replace(/\s+s$/, ''); // drop a single trailing standalone "s" token
-  return s;
+// assigned_audits.trainer_name for the tick/cross decision. Review forms
+// are typed by hand and drift from the official assigned_audits spelling
+// in small ways — dropped/extra underscores, case, and truncated suffixes
+// (official "..._SBBU_S" submitted as "..._sbbu", official "..._SUT"
+// submitted as "..._SU"). This does NOT affect AR ownership, trainer
+// filters, or what's displayed in the table — those all still use the
+// exact original trainer_name untouched.
+function stripToAlnum(v) {
+  return norm(v).toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+// Standard Levenshtein edit distance (insert/delete/substitute), O(n*m).
+// Trainer names are short (a handful of words), so this is cheap even
+// compared pairwise across a whole AR's rows and reviews.
+function levenshtein(a, b) {
+  const m = a.length, n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = new Array(n + 1);
+  let curr = new Array(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(
+        prev[j] + 1,      // deletion
+        curr[j - 1] + 1,  // insertion
+        prev[j - 1] + cost // substitution
+      );
+    }
+    [prev, curr] = [curr, prev];
+  }
+  return prev[n];
+}
+
+// True if two trainer names are "close enough" to be the same person typed
+// two slightly different ways. Tolerance scales with name length (~12%,
+// minimum 1 character) but is hard-capped at 3 edits regardless of length
+// — enough to bridge a truncated suffix (SUT -> SU is 1 edit) without
+// being loose enough to match two genuinely different, similarly-spelled
+// trainers (e.g. dropping an entire middle name is 5+ edits and correctly
+// stays a non-match).
+function trainerNamesLooselyMatch(rawA, rawB) {
+  const a = stripToAlnum(rawA);
+  const b = stripToAlnum(rawB);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const dist = levenshtein(a, b);
+  const shorterLen = Math.min(a.length, b.length);
+  const threshold = Math.min(3, Math.max(1, Math.floor(shorterLen * 0.12)));
+  return dist <= threshold;
 }
 
 const NO_AUDIO_PLACEHOLDERS = new Set([
@@ -180,14 +223,20 @@ function computeDatasetForAR(arName) {
   if (assigned.length === 0) return [];
 
   // Review match: AR + trainer_name + Date, all three required. Trainer
-  // name comparison here uses normalizeTrainerNameForMatch() (tolerant of
-  // case/underscore/suffix differences), NOT plain normLower(), since
-  // review-form trainer names are manually typed and drift from the
-  // official assigned_audits.trainer_name spelling.
+  // name comparison uses trainerNamesLooselyMatch() (tolerant of small
+  // spelling/format drift), NOT exact equality, since review-form trainer
+  // names are manually typed and drift from the official
+  // assigned_audits.trainer_name spelling. Reviews are grouped by date
+  // first (cheap, exact) so the fuzzy comparison only ever runs against
+  // same-day candidates for this AR — a small list in practice.
   const reviews = getAllAudioReviews().filter(r => normalizeAR(r.Audio_reviewer_name) === arKey);
-  const reviewKeySet = new Set(
-    reviews.map(r => normalizeTrainerNameForMatch(r.trainer_name) + '|' + normalizeDate(r.review_date))
-  );
+  const reviewsByDate = new Map(); // normalized date -> [trainer_name, ...]
+  reviews.forEach(r => {
+    const d = normalizeDate(r.review_date);
+    if (!d) return;
+    if (!reviewsByDate.has(d)) reviewsByDate.set(d, []);
+    reviewsByDate.get(d).push(r.trainer_name);
+  });
 
   const rows = assigned.map(row => {
     const regs = [1, 2, 3, 4].map(i => {
@@ -199,7 +248,10 @@ function computeDatasetForAR(arName) {
     const regAssignedCount = regs.filter(r => r.assigned).length;
     const units = (teachingAssigned ? 1 : 0) + regAssignedCount;
 
-    const matched = reviewKeySet.has(normalizeTrainerNameForMatch(row.trainer_name) + '|' + normalizeDate(row.date));
+    const candidates = reviewsByDate.get(normalizeDate(row.date)) || [];
+    const matched = candidates.some(reviewTrainerName =>
+      trainerNamesLooselyMatch(row.trainer_name, reviewTrainerName)
+    );
 
     return {
       id: row.id,
