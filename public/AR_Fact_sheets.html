@@ -1,0 +1,1609 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AR Fact Sheets</title>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <script type="module">
+        import * as docxModule from 'https://cdn.jsdelivr.net/npm/docx@9.5.3/+esm';
+        window.docx = docxModule;
+    </script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <!-- Plus Jakarta Sans + Syne for UI, Noto Nastaliq Urdu for Urdu text -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Syne:wght@400;500;600;700;800&family=Noto+Nastaliq+Urdu:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg:           #f0f4ff;
+            --surface:      #ffffff;
+            --surface-2:    #f8faff;
+            --border:       #e2e8f5;
+            --text:         #0d1b3e;
+            --text-mid:     #3d4f6e;
+            --text-light:   #6b7fa3;
+            --primary:      #2845d4;
+            --primary-mid:  #3b5bff;
+            --primary-light:#dde4ff;
+            --accent:       #f59e0b;
+            --success:      #10b981;
+            --danger:       #ef4444;
+            --warning:      #f59e0b;
+            --sidebar-w:    72px;
+            --sidebar-open: 270px;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            line-height: 1.6;
+        }
+
+        /* ─── Urdu text class ────────────────────────────── */
+        .urdu-text {
+            font-family: 'Noto Nastaliq Urdu', serif;
+            direction: rtl;
+            text-align: right;
+            line-height: 2.2;
+            font-size: 1rem;
+        }
+        .obs-text { line-height: 1.9; }
+
+        /* ─── Scrollbar ─────────────────────────────────── */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #c7d0e8; border-radius: 99px; }
+
+        /* ─── Loading ───────────────────────────────────── */
+        #loading {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(240, 244, 255, 0.96);
+            z-index: 9999;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 1.5rem;
+        }
+        #loading.active { display: flex; }
+        .spinner {
+            width: 56px; height: 56px;
+            border: 4px solid var(--border);
+            border-top-color: var(--primary);
+            border-radius: 50%;
+            animation: spin 0.85s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .loading-text {
+            font-family: 'Syne', sans-serif;
+            font-weight: 600;
+            color: var(--text-mid);
+            letter-spacing: 0.02em;
+        }
+
+        /* ─── Sidebar ───────────────────────────────────── */
+        #left-sidebar {
+            position: fixed;
+            inset: 0 auto 0 0;
+            width: var(--sidebar-w);
+            background: var(--surface);
+            border-right: 1px solid var(--border);
+            box-shadow: 3px 0 20px rgba(40, 69, 212, 0.06);
+            transition: width 0.32s cubic-bezier(.4,0,.2,1);
+            overflow: hidden;
+            z-index: 200;
+        }
+        #left-sidebar:hover { width: var(--sidebar-open); }
+        #left-sidebar:hover .sidebar-label { opacity: 1; transform: translateX(0); }
+        #left-sidebar:hover .sidebar-logo-text { opacity: 1; }
+
+        .sidebar-inner {
+            width: var(--sidebar-open);
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            padding: 1.25rem 0;
+        }
+
+        .sidebar-top {
+            display: flex;
+            align-items: center;
+            gap: 0.9rem;
+            padding: 0.5rem 1.1rem 1.25rem;
+            border-bottom: 1px solid var(--border);
+            margin-bottom: 0.75rem;
+        }
+        .sidebar-icon-wrap {
+            width: 44px; height: 44px;
+            background: var(--primary-light);
+            border-radius: 0.75rem;
+            display: flex; align-items: center; justify-content: center;
+            flex-shrink: 0;
+        }
+        .sidebar-icon-wrap i { color: var(--primary); font-size: 1.1rem; }
+        .sidebar-logo-text {
+            font-family: 'Syne', sans-serif;
+            font-weight: 800;
+            font-size: 1.1rem;
+            color: var(--primary);
+            white-space: nowrap;
+            opacity: 0;
+            transition: opacity 0.2s ease 0.1s;
+        }
+
+        .nav-list { list-style: none; padding: 0 0.75rem; flex: 1; }
+        .nav-item { margin-bottom: 2px; }
+        .nav-item a {
+            display: flex;
+            align-items: center;
+            gap: 0.85rem;
+            padding: 0.8rem 0.9rem;
+            border-radius: 0.65rem;
+            color: var(--text-light);
+            font-weight: 600;
+            font-size: 0.88rem;
+            text-decoration: none;
+            transition: all 0.18s;
+            white-space: nowrap;
+        }
+        .nav-item a:hover { background: var(--primary-light); color: var(--primary); }
+        .nav-item a.active { background: var(--primary); color: white; }
+        .nav-item a.active .nav-icon { color: white; }
+        .nav-icon { width: 20px; text-align: center; flex-shrink: 0; font-size: 0.95rem; }
+        .sidebar-label { opacity: 0; transform: translateX(-6px); transition: all 0.2s ease 0.08s; }
+
+        #sidebar-overlay {
+            position: fixed; inset: 0;
+            background: rgba(13, 27, 62, 0.5);
+            z-index: 190;
+            display: none;
+        }
+        #sidebar-overlay.active { display: block; }
+
+        #mobile-menu-btn {
+            display: none;
+            position: fixed;
+            top: 1rem; left: 1rem;
+            z-index: 180;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            padding: 0.65rem 0.8rem;
+            border-radius: 0.65rem;
+            cursor: pointer;
+            box-shadow: 0 2px 12px rgba(40,69,212,0.1);
+        }
+
+        /* ─── Page container ────────────────────────────── */
+        #page-container {
+            margin-left: var(--sidebar-w);
+            transition: margin-left 0.32s cubic-bezier(.4,0,.2,1);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* ─── Sticky filter bar ─────────────────────────── */
+        #filter-bar {
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            box-shadow: 0 2px 16px rgba(40,69,212,0.06);
+            padding: 1rem 2rem;
+        }
+
+        #filter-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            max-width: 1500px;
+            margin: 0 auto;
+            align-items: flex-end;
+        }
+
+        .filter-group {
+            flex: 1;
+            min-width: 160px;
+            position: relative;
+        }
+
+        .filter-label {
+            display: block;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: var(--text-light);
+            margin-bottom: 0.4rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+
+        .filter-control {
+            width: 100%;
+            padding: 0.65rem 0.9rem;
+            border: 1.5px solid var(--border);
+            border-radius: 0.6rem;
+            font-size: 0.88rem;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background: var(--surface);
+            color: var(--text);
+            transition: border-color 0.18s, box-shadow 0.18s;
+            appearance: none;
+            -webkit-appearance: none;
+        }
+
+        .filter-control:focus {
+            outline: none;
+            border-color: var(--primary-mid);
+            box-shadow: 0 0 0 3px rgba(59, 91, 255, 0.12);
+        }
+
+        select.filter-control {
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%236b7fa3' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 0.8rem center;
+            padding-right: 2rem;
+        }
+
+        .filter-search-wrap { position: relative; }
+        .filter-search-wrap .search-icon {
+            position: absolute;
+            left: 0.85rem; top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-light);
+            font-size: 0.85rem;
+            pointer-events: none;
+        }
+        .filter-search-wrap input { padding-left: 2.2rem; }
+
+        /* Suggestions dropdown */
+        .suggestions-dropdown {
+            position: absolute;
+            top: calc(100% + 4px);
+            left: 0; right: 0;
+            background: var(--surface);
+            border: 1.5px solid var(--border);
+            border-radius: 0.65rem;
+            max-height: 240px;
+            overflow-y: auto;
+            box-shadow: 0 8px 30px rgba(13, 27, 62, 0.12);
+            z-index: 300;
+            display: none;
+        }
+        .suggestions-dropdown div {
+            padding: 0.65rem 0.9rem;
+            cursor: pointer;
+            font-size: 0.88rem;
+            font-weight: 500;
+            color: var(--text-mid);
+            transition: background 0.12s;
+        }
+        .suggestions-dropdown div:hover {
+            background: var(--primary-light);
+            color: var(--primary);
+        }
+
+        /* ─── Main content area ─────────────────────────── */
+        #main-content {
+            flex: 1;
+            padding: 1.75rem 2rem;
+            max-width: 1500px;
+            width: 100%;
+            margin: 0 auto;
+        }
+
+        /* ─── Page header ───────────────────────────────── */
+        .page-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        .page-title {
+            font-family: 'Syne', sans-serif;
+            font-size: 2rem;
+            font-weight: 800;
+            color: var(--text);
+            letter-spacing: -0.02em;
+        }
+        .page-subtitle {
+            font-size: 0.9rem;
+            color: var(--text-light);
+            font-weight: 500;
+            margin-top: 0.2rem;
+        }
+
+        /* ─── Stats row ─────────────────────────────────── */
+        #stats-row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .stat-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 0.875rem;
+            padding: 1.25rem 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+            box-shadow: 0 2px 12px rgba(40, 69, 212, 0.04);
+            transition: transform 0.18s, box-shadow 0.18s;
+        }
+        .stat-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(40, 69, 212, 0.09);
+        }
+        .stat-card .stat-icon {
+            width: 36px; height: 36px;
+            border-radius: 0.5rem;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 0.95rem;
+            margin-bottom: 0.25rem;
+        }
+        .stat-card .stat-value {
+            font-family: 'Syne', sans-serif;
+            font-size: 1.7rem;
+            font-weight: 800;
+            color: var(--text);
+            line-height: 1;
+        }
+        .stat-card .stat-label {
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--text-light);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+        }
+
+        /* ─── Trainer info strip ────────────────────────── */
+        #trainer-info-strip {
+            display: none;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 0.875rem;
+            padding: 1.25rem 1.75rem;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 2px 12px rgba(40,69,212,0.05);
+        }
+
+        .trainer-info-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+            gap: 1.25rem;
+        }
+
+        .info-chip {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+        }
+        .info-chip .chip-label {
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: var(--text-light);
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+        }
+        .info-chip .chip-value {
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: var(--text);
+        }
+
+        /* ─── Buttons ────────────────────────────────────── */
+        #export-word-btn, #print-district-btn {
+            display: none;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.7rem 1.4rem;
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 0.65rem;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 0.88rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s;
+            box-shadow: 0 4px 14px rgba(40,69,212,0.25);
+        }
+        #export-word-btn:hover, #print-district-btn:hover {
+            background: var(--primary-mid);
+            transform: translateY(-1px);
+            box-shadow: 0 6px 18px rgba(59,91,255,0.32);
+        }
+        #print-district-btn {
+            display: inline-flex;
+            background: var(--surface);
+            color: var(--primary);
+            border: 1.5px solid var(--primary-light);
+            box-shadow: none;
+            margin-bottom: 1.25rem;
+        }
+        #print-district-btn:hover {
+            background: var(--primary-light);
+            transform: translateY(-1px);
+            box-shadow: 0 4px 14px rgba(40,69,212,0.12);
+        }
+
+        /* ─── Timeline ──────────────────────────────────── */
+        .timeline-wrap {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 0.875rem;
+            box-shadow: 0 2px 12px rgba(40,69,212,0.05);
+            overflow: hidden;
+        }
+
+        .timeline-header {
+            padding: 1.25rem 1.75rem;
+            border-bottom: 1px solid var(--border);
+            background: var(--surface-2);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+        }
+
+        .timeline-title {
+            font-family: 'Syne', sans-serif;
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: var(--text);
+        }
+
+        .timeline-inner {
+            padding: 1.75rem;
+            position: relative;
+        }
+
+        .tl-line {
+            position: absolute;
+            left: 2.6rem;
+            top: 1.75rem;
+            bottom: 1.75rem;
+            width: 2px;
+            background: linear-gradient(to bottom, var(--primary-light), var(--border));
+            border-radius: 2px;
+        }
+
+        .tl-item {
+            position: relative;
+            padding-left: 4.25rem;
+            margin-bottom: 2rem;
+            animation: fadeSlideIn 0.3s ease both;
+        }
+
+        @keyframes fadeSlideIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to   { opacity: 1; transform: translateY(0); }
+        }
+
+        .tl-dot {
+            position: absolute;
+            left: 2.15rem;
+            top: 0.85rem;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--surface);
+            border: 3px solid var(--primary);
+            box-shadow: 0 0 0 4px var(--bg);
+            transition: border-color 0.2s;
+        }
+
+        .tl-item:hover .tl-dot { border-color: var(--primary-mid); }
+
+        .report-card {
+            background: var(--surface);
+            border: 1.5px solid var(--border);
+            border-radius: 0.75rem;
+            transition: border-color 0.18s, box-shadow 0.18s;
+            overflow: hidden;
+        }
+        .report-card:hover {
+            border-color: var(--primary-light);
+            box-shadow: 0 4px 20px rgba(40,69,212,0.08);
+        }
+
+        .report-card-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            padding: 0.9rem 1.25rem;
+            background: var(--surface-2);
+            border-bottom: 1px solid var(--border);
+        }
+
+        .report-meta { display: flex; flex-direction: column; gap: 0.2rem; }
+        .report-date {
+            font-family: 'Syne', sans-serif;
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: var(--text);
+        }
+        .report-duration {
+            font-size: 0.8rem;
+            color: var(--text-light);
+            font-weight: 500;
+        }
+        .report-reviewer {
+            font-size: 0.8rem;
+            color: var(--text-light);
+            font-weight: 500;
+        }
+
+        .report-body {
+            padding: 1.1rem 1.25rem;
+        }
+
+        .obs-section { margin-bottom: 0.75rem; }
+        .obs-section:last-child { margin-bottom: 0; }
+        .obs-label {
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: var(--primary);
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+            margin-bottom: 0.35rem;
+        }
+        .obs-text {
+            font-size: 0.87rem;
+            color: var(--text-mid);
+            line-height: 1.9;
+            white-space: pre-wrap;
+        }
+        .obs-empty {
+            font-size: 0.85rem;
+            color: var(--text-light);
+            font-style: italic;
+        }
+
+        /* ─── Badges ────────────────────────────────────── */
+        .badge {
+            padding: 0.3rem 0.85rem;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+            white-space: nowrap;
+        }
+        .badge-ok       { background: #d1fae5; color: #065f46; }
+        .badge-issue    { background: #fee2e2; color: #991b1b; }
+        .badge-day1     { background: #e0e7ff; color: #3730a3; }
+        .badge-day2     { background: #fef3c7; color: #92400e; }
+
+        /* ─── Rating display ────────────────────────────── */
+        .rating-badge {
+            display: flex;
+            align-items: center;
+            gap: 0.3rem;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: var(--accent);
+        }
+        .rating-badge i { font-size: 0.8rem; }
+
+        /* ─── Empty / error states ──────────────────────── */
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 6rem 2rem;
+            gap: 1rem;
+            color: var(--text-light);
+        }
+        .empty-state .empty-icon {
+            font-size: 4rem;
+            opacity: 0.25;
+            margin-bottom: 0.5rem;
+        }
+        .empty-state h3 {
+            font-family: 'Syne', sans-serif;
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: var(--text-mid);
+        }
+        .empty-state p { font-size: 0.9rem; max-width: 340px; }
+
+        /* ─── Responsive ────────────────────────────────── */
+        @media (max-width: 900px) {
+            #left-sidebar { transform: translateX(-100%); width: var(--sidebar-open) !important; }
+            #left-sidebar.mobile-open { transform: translateX(0); }
+            #left-sidebar:hover { width: var(--sidebar-open) !important; }
+            #left-sidebar:hover .sidebar-label { opacity: 1; }
+            #left-sidebar:hover .sidebar-logo-text { opacity: 1; }
+            #mobile-menu-btn { display: block; }
+            #page-container { margin-left: 0; }
+            #filter-row { flex-direction: column; }
+            .filter-group { min-width: 100%; }
+        }
+
+        @media (max-width: 600px) {
+            #main-content { padding: 1rem; }
+            #filter-bar { padding: 0.875rem 1rem; }
+            .timeline-inner { padding: 1rem; }
+            .tl-line { left: 1.85rem; }
+            .tl-item { padding-left: 3.5rem; }
+            .tl-dot { left: 1.5rem; }
+        }
+        @media screen {
+            #print-section { display: none; }
+        }
+
+        @media print {
+            body * { visibility: hidden; }
+            #print-section, #print-section * { visibility: visible; }
+            #print-section { position: absolute; left: 0; top: 0; width: 100%; }
+
+            .print-page {
+                page-break-before: always;
+                padding: 20px;
+            }
+            .print-page:first-child { page-break-before: avoid; }
+
+            .urdu-text {
+                font-family: 'Noto Nastaliq Urdu', serif !important;
+                direction: rtl;
+                display: block;
+            }
+
+            table {
+                width: 100%;
+                border-collapse: collapse;
+                margin-top: 15px;
+                border: 1px solid #000 !important;
+            }
+            th, td {
+                border: 1px solid #000 !important;
+                padding: 10px;
+                text-align: left;
+                vertical-align: top;
+                font-size: 10pt;
+            }
+            th { background-color: #f0f0f0 !important; -webkit-print-color-adjust: exact; }
+        }
+    </style>
+    <script src="assets/js/sidebar-permissions.js"></script>
+</head>
+<body>
+
+<!-- Loading -->
+<div id="loading">
+    <div class="spinner"></div>
+    <div class="loading-text">Loading AR fact sheet data…</div>
+</div>
+
+<!-- Sidebar Overlay -->
+<div id="sidebar-overlay"></div>
+
+<!-- Mobile Button -->
+<button id="mobile-menu-btn">
+    <i class="fa-solid fa-bars" style="font-size:1.3rem; color:var(--primary);"></i>
+</button>
+
+<!-- Sidebar -->
+<aside id="left-sidebar">
+    <div class="sidebar-inner">
+        <div class="sidebar-top">
+            <div class="sidebar-icon-wrap">
+                <i class="fa-solid fa-chart-column"></i>
+            </div>
+            <span class="sidebar-logo-text">ARMS</span>
+        </div>
+        <ul class="nav-list">
+            <li class="nav-item">
+                <a href="index.html">
+                    <i class="fa-solid fa-house nav-icon"></i>
+                    <span class="sidebar-label">ARMS</span>
+                </a>
+            </li> 
+        </ul>
+    </div>
+</aside>
+
+<!-- Page -->
+<div id="page-container">
+
+    <!-- Filter Bar -->
+    <div id="filter-bar">
+        <div id="filter-row">
+
+            <!-- Search Trainer -->
+            <div class="filter-group" style="min-width:200px;">
+                <label class="filter-label">Search Trainer</label>
+                <div class="filter-search-wrap">
+                    <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                    <input type="text" id="searchBox" class="filter-control" placeholder="Type trainer name…" autocomplete="off">
+                </div>
+                <div id="trainer-suggestions" class="suggestions-dropdown"></div>
+            </div>
+
+            <!-- District -->
+            <div class="filter-group">
+                <label class="filter-label">District</label>
+                <select id="districtSelect" class="filter-control">
+                    <option value="All">All Districts</option>
+                </select>
+            </div>
+
+            <!-- Province -->
+            <div class="filter-group">
+                <label class="filter-label">Province</label>
+                <select id="provinceSelect" class="filter-control">
+                    <option value="All">All Provinces</option>
+                </select>
+            </div>
+
+            <!-- Date From -->
+            <div class="filter-group">
+                <label class="filter-label">Review Date From</label>
+                <input type="date" id="dateFrom" class="filter-control">
+            </div>
+
+            <!-- Date To -->
+            <div class="filter-group">
+                <label class="filter-label">Review Date To</label>
+                <input type="date" id="dateTo" class="filter-control">
+            </div>
+
+            <!-- Select Trainer -->
+            <div class="filter-group">
+                <label class="filter-label">Select Trainer</label>
+                <select id="trainerSelect" class="filter-control" disabled>
+                    <option value="" disabled selected>Select Trainer</option>
+                </select>
+            </div>
+
+            <!-- Reviewer -->
+            <div class="filter-group">
+                <label class="filter-label">Reviewer</label>
+                <select id="reviewerSelect" class="filter-control">
+                    <option value="All">All Reviewers</option>
+                </select>
+            </div>
+
+            <!-- Rating -->
+            <div class="filter-group">
+                <label class="filter-label">Rating</label>
+                <select id="ratingSelect" class="filter-control">
+                    <option value="All">All Ratings</option>
+                </select>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Main -->
+    <div id="main-content">
+
+        <!-- Page Header -->
+        <div class="page-header">
+            <div>
+                <div class="page-title">AR Fact Sheets</div>
+                <div class="page-subtitle">Trainer audio review fact sheets · SSPA DFLT Phase 2</div>
+            </div>
+            <button id="export-word-btn">
+                <i class="fa-solid fa-file-word"></i> Export to Word
+            </button>
+        </div>
+
+        <!-- Stats Row -->
+        <div id="stats-row">
+            <div class="stat-card">
+                <div class="stat-icon" style="background:#e0e7ff; color:#3730a3;"><i class="fa-solid fa-file-audio"></i></div>
+                <div class="stat-value" id="stat-total">—</div>
+                <div class="stat-label">Total Reviews</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon" style="background:#d1fae5; color:#065f46;"><i class="fa-solid fa-users"></i></div>
+                <div class="stat-value" id="stat-trainers">—</div>
+                <div class="stat-label">Unique Trainers</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon" style="background:#fef3c7; color:#92400e;"><i class="fa-solid fa-star"></i></div>
+                <div class="stat-value" id="stat-rating">—</div>
+                <div class="stat-label">Avg Rating</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon" style="background:#fee2e2; color:#991b1b;"><i class="fa-solid fa-triangle-exclamation"></i></div>
+                <div class="stat-value" id="stat-issues">—</div>
+                <div class="stat-label">Issues Flagged</div>
+            </div>
+        </div>
+
+        <!-- Trainer Info Strip (shown when a trainer is selected) -->
+        <div id="trainer-info-strip">
+            <div class="trainer-info-grid" id="trainer-info-grid"></div>
+        </div>
+
+        <!-- Print District Report Button -->
+        <button id="print-district-btn">
+            <i class="fa-solid fa-print"></i> Print District Report
+        </button>
+
+        <div id="print-section"></div>
+
+        <!-- Timeline Card -->
+        <div class="timeline-wrap">
+            <div class="timeline-header">
+                <div class="timeline-title" id="timeline-title">AR Fact Sheet Timeline</div>
+                <div id="timeline-count" style="font-size:0.82rem; color:var(--text-light); font-weight:600;"></div>
+            </div>
+            <div class="timeline-inner" id="timeline-inner">
+                <div class="empty-state">
+                    <div class="empty-icon"><i class="fa-regular fa-circle-user"></i></div>
+                    <h3>Select a Trainer</h3>
+                    <p>Use the filters above to select a trainer and view their full AR fact sheet timeline.</p>
+                </div>
+            </div>
+        </div>
+
+    </div><!-- /main-content -->
+</div><!-- /page-container -->
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// DATA SOURCE
+// Database : ARMS_Data
+// Table    : audio_review_sspa
+//
+// Columns consumed from the table (only these 16 fields are used
+// anywhere in this deck):
+//   trainer_name, cnic (mapped from requested "trainer_cnic"),
+//   pair, district, province, assigned_ic,
+//   provincial_coordinator (NOT present in the given table schema —
+//     will render "—" unless the API adds it),
+//   training_language, review_date, is_day, hours, minutes,
+//   Audio_reviewer_name, overall_rating, key_observations,
+//   key_observations_bene_audio
+//
+// Adjust API_LIST_URL / API_FILTER_URL below to match your backend.
+// ═══════════════════════════════════════════════════════════════
+const API_LIST_URL   = '/api/audio-review-sspa';           // expects { rows: [...], pages: n }, paginated
+const API_FILTER_URL = '/api/audio-review-sspa-filter-opts'; // optional: pre-computed filter option lists
+
+// ═══════════════════════════════════════════════════════════════
+// URDU DETECTION UTILITY
+// ═══════════════════════════════════════════════════════════════
+function containsUrdu(str) {
+    if (!str) return false;
+    return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(str);
+}
+
+function renderWithUrdu(escapedHtml, rawText) {
+    const rawLines = (rawText || '').split('\n');
+    const escapedLines = escapedHtml.split('<br>');
+
+    return rawLines.map((rawLine, i) => {
+        const escapedLine = escapedLines[i] !== undefined ? escapedLines[i] : '';
+        if (containsUrdu(rawLine)) {
+            return `<span class="urdu-text">${escapedLine}</span>`;
+        }
+        return escapedLine;
+    }).join('<br>');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════
+let allRecords     = [];
+let filterOpts     = {};
+let trainerIndex   = {};
+let trainerMeta    = {};
+let allTrainers    = [];
+let currentTrainer = null;
+
+// ═══════════════════════════════════════════════════════════════
+// SIDEBAR MOBILE
+// ═══════════════════════════════════════════════════════════════
+const sidebar  = document.getElementById('left-sidebar');
+const overlay  = document.getElementById('sidebar-overlay');
+const menuBtn  = document.getElementById('mobile-menu-btn');
+
+menuBtn.addEventListener('click', () => {
+    sidebar.classList.add('mobile-open');
+    overlay.classList.add('active');
+});
+overlay.addEventListener('click', () => {
+    sidebar.classList.remove('mobile-open');
+    overlay.classList.remove('active');
+});
+
+// ═══════════════════════════════════════════════════════════════
+// BOOT
+// ═══════════════════════════════════════════════════════════════
+document.addEventListener('DOMContentLoaded', init);
+
+async function init() {
+    showLoading(true);
+    try {
+        await loadAllRecords();
+        try { filterOpts = await apiFetch(API_FILTER_URL); } catch (e) { filterOpts = {}; }
+        buildTrainerIndex();
+        populateFilters();
+        bindFilters();
+        updateStats(allRecords);
+    } catch (e) {
+        showError('Failed to load data: ' + e.message);
+        console.error(e);
+    }
+    showLoading(false);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DATA FETCHING
+// Pulls only the 16 fields this deck needs from each row returned
+// by the API (extra columns from audio_review_sspa are ignored).
+// ═══════════════════════════════════════════════════════════════
+async function loadAllRecords() {
+    const raw = [];
+    let page = 1, pages = 1;
+    do {
+        const r = await apiFetch(`${API_LIST_URL}?limit=200&page=${page}`);
+        raw.push(...(r.rows || []));
+        pages = r.pages || 1;
+        page++;
+    } while (page <= pages);
+
+    allRecords = raw.map(mapRow);
+}
+
+// Slice the wider audio_review_sspa row down to the 16 fields this
+// fact-sheet deck actually uses.
+function mapRow(r) {
+    return {
+        trainer_name:               r.trainer_name || '',
+        trainer_cnic:                r.cnic || '',                         // table column is "cnic"
+        pair:                        r.pair || '',
+        district:                    r.district || '',
+        province:                    r.province || '',
+        assigned_ic:                 r.assigned_ic || '',
+        provincial_coordinator:      r.provincial_coordinator || '',        // not in given schema — passthrough only
+        training_language:           r.training_language || '',
+        review_date:                 r.review_date || '',
+        is_day:                      r.is_day || '',
+        hours:                       r.hours || '',
+        minutes:                     r.minutes || '',
+        Audio_reviewer_name:         r.Audio_reviewer_name || '',
+        overall_rating:              r.overall_rating || '',
+        key_observations:            r.key_observations || '',
+        key_observations_bene_audio: r.key_observations_bene_audio || '',
+    };
+}
+
+async function apiFetch(url) {
+    const res = await fetch(url, { credentials: 'include' });
+    if (res.status === 401) {
+        window.location.href = '/login.html';
+        throw new Error('Unauthorized');
+    }
+    if (!res.ok) throw new Error(`API error ${res.status}: ${url}`);
+    return res.json();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// INDEX BUILDER
+// ═══════════════════════════════════════════════════════════════
+function buildTrainerIndex() {
+    trainerIndex = {};
+    trainerMeta  = {};
+
+    allRecords.forEach(r => {
+        const name = (r.trainer_name || '').trim();
+        if (!name) return;
+        if (!trainerIndex[name]) {
+            trainerIndex[name] = [];
+            trainerMeta[name] = {
+                pair:                   r.pair                   || '—',
+                district:               r.district               || '—',
+                province:               r.province               || '—',
+                ic:                     r.assigned_ic            || '—',
+                language:               r.training_language      || '—',
+                pc:                     r.provincial_coordinator || '—',
+                cnic:                   r.trainer_cnic           || '—',
+            };
+        }
+        trainerIndex[name].push(r);
+    });
+
+    allTrainers = Object.keys(trainerIndex).sort();
+
+    Object.values(trainerIndex).forEach(arr =>
+        arr.sort((a,b) => (b.review_date||'').localeCompare(a.review_date||''))
+    );
+}
+
+// ═══════════════════════════════════════════════════════════════
+// POPULATE FILTERS
+// ═══════════════════════════════════════════════════════════════
+function populateFilters() {
+    const districts = [...new Set(allRecords.map(r => r.district).filter(Boolean))].sort();
+    const provinces = [...new Set(allRecords.map(r => r.province).filter(Boolean))].sort();
+    const reviewers = [...new Set(allRecords.map(r => r.Audio_reviewer_name).filter(Boolean))].sort();
+    const ratings   = [...new Set(allRecords.map(r => r.overall_rating).filter(Boolean))].sort();
+
+    fillSelect('districtSelect', districts);
+    fillSelect('provinceSelect', provinces);
+    fillSelect('reviewerSelect', reviewers);
+    fillSelect('ratingSelect', ratings);
+
+    const trainSel = document.getElementById('trainerSelect');
+    trainSel.innerHTML = '<option value="" disabled selected>Select Trainer</option>';
+    allTrainers.forEach(t => trainSel.appendChild(new Option(t, t)));
+    trainSel.disabled = allTrainers.length === 0;
+}
+
+function fillSelect(id, values) {
+    const sel = document.getElementById(id);
+    const first = sel.options[0];
+    sel.innerHTML = '';
+    sel.appendChild(first);
+    values.forEach(v => sel.appendChild(new Option(v, v)));
+}
+
+// ═══════════════════════════════════════════════════════════════
+// BIND FILTERS
+// ═══════════════════════════════════════════════════════════════
+function bindFilters() {
+    const searchBox   = document.getElementById('searchBox');
+    const suggDiv     = document.getElementById('trainer-suggestions');
+    const trainSel    = document.getElementById('trainerSelect');
+    const distSel     = document.getElementById('districtSelect');
+    const provSel     = document.getElementById('provinceSelect');
+    const revSel      = document.getElementById('reviewerSelect');
+    const ratingSel   = document.getElementById('ratingSelect');
+    const dateFrom    = document.getElementById('dateFrom');
+    const dateTo      = document.getElementById('dateTo');
+
+    document.getElementById('print-district-btn').addEventListener('click', printDistrictReport);
+
+    // ── Live search box ──
+    searchBox.addEventListener('input', () => {
+        const term = searchBox.value.trim().toLowerCase();
+        suggDiv.innerHTML = '';
+
+        if (!term) { suggDiv.style.display = 'none'; refreshTrainerList(); return; }
+
+        const matches = allTrainers.filter(n => n.toLowerCase().includes(term)).slice(0, 12);
+        matches.forEach(name => {
+            const div = document.createElement('div');
+            div.textContent = name;
+            div.addEventListener('click', () => {
+                searchBox.value = name;
+                trainSel.value  = name;
+                suggDiv.style.display = 'none';
+                renderTimeline(name);
+            });
+            suggDiv.appendChild(div);
+        });
+        suggDiv.style.display = matches.length ? 'block' : 'none';
+    });
+
+    document.addEventListener('click', e => {
+        if (!searchBox.contains(e.target) && !suggDiv.contains(e.target)) {
+            suggDiv.style.display = 'none';
+        }
+    });
+
+    distSel.addEventListener('change', refreshTrainerList);
+    provSel.addEventListener('change', refreshTrainerList);
+
+    trainSel.addEventListener('change', () => {
+        const v = trainSel.value;
+        if (v) {
+            searchBox.value = v;
+            renderTimeline(v);
+        }
+    });
+
+    [revSel, ratingSel, dateFrom, dateTo].forEach(el =>
+        el.addEventListener('change', () => {
+            if (currentTrainer) renderTimeline(currentTrainer);
+        })
+    );
+}
+
+function refreshTrainerList() {
+    const dist = document.getElementById('districtSelect').value;
+    const prov = document.getElementById('provinceSelect').value;
+    const trainSel = document.getElementById('trainerSelect');
+
+    let candidates = allRecords;
+    if (dist !== 'All') candidates = candidates.filter(r => r.district === dist);
+    if (prov !== 'All') candidates = candidates.filter(r => r.province === prov);
+
+    const trainers = [...new Set(candidates.map(r => (r.trainer_name||'').trim()).filter(Boolean))].sort();
+
+    trainSel.innerHTML = '<option value="" disabled selected>Select Trainer</option>';
+    trainers.forEach(t => trainSel.appendChild(new Option(t, t)));
+    trainSel.disabled = trainers.length === 0;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// RENDER TIMELINE
+// ═══════════════════════════════════════════════════════════════
+function renderTimeline(trainerName) {
+    currentTrainer = trainerName;
+
+    let records = [...(trainerIndex[trainerName] || [])];
+    if (!records.length) {
+        showEmptyTimeline('No reviews found for this trainer.');
+        return;
+    }
+
+    const from   = document.getElementById('dateFrom').value;
+    const to     = document.getElementById('dateTo').value;
+    const rev    = document.getElementById('reviewerSelect').value;
+    const rating = document.getElementById('ratingSelect').value;
+
+    if (from)          records = records.filter(r => (r.review_date||'') >= from);
+    if (to)            records = records.filter(r => (r.review_date||'') <= to);
+    if (rev !== 'All') records = records.filter(r => r.Audio_reviewer_name === rev);
+    if (rating !== 'All') records = records.filter(r => r.overall_rating === rating);
+
+    records.sort((a,b) => (b.review_date||'').localeCompare(a.review_date||''));
+
+    updateStats(records);
+
+    const meta = trainerMeta[trainerName] || {};
+    const latestReviewer = records.length ? (records[0].Audio_reviewer_name || '—') : '—';
+    renderTrainerInfo(trainerName, meta, latestReviewer);
+
+    document.getElementById('timeline-title').textContent = trainerName + ' · Fact Sheet Timeline';
+    document.getElementById('timeline-count').textContent =
+        records.length === 0 ? 'No matching records' : `${records.length} review${records.length !== 1 ? 's' : ''}`;
+
+    if (!records.length) {
+        document.getElementById('timeline-inner').innerHTML = `
+            <div class="empty-state">
+                <div class="empty-icon"><i class="fa-solid fa-filter-circle-xmark"></i></div>
+                <h3>No Matching Reviews</h3>
+                <p>Try adjusting the date range, reviewer, or rating filters.</p>
+            </div>`;
+        document.getElementById('export-word-btn').style.display = 'none';
+        return;
+    }
+
+    let html = '<div class="tl-line"></div>';
+
+    records.forEach((r, idx) => {
+        const duration = formatDuration(r.hours, r.minutes);
+        const isIssue  = /no audio|missing|not submitted|issue/i.test(
+            (r.key_observations || '') + (r.key_observations_bene_audio || '')
+        );
+        const isDay1 = /day.?1/i.test(r.is_day || '');
+        const isDay2 = /day.?2/i.test(r.is_day || '');
+
+        const statusBadge = isIssue
+            ? '<span class="badge badge-issue"><i class="fa-solid fa-circle-exclamation" style="margin-right:3px;"></i>Issue</span>'
+            : '<span class="badge badge-ok"><i class="fa-solid fa-circle-check" style="margin-right:3px;"></i>Verified</span>';
+
+        const dayBadge = isDay2
+            ? '<span class="badge badge-day2">Day 2</span>'
+            : isDay1 ? '<span class="badge badge-day1">Day 1</span>' : '';
+
+        const ratingDisplay = r.overall_rating
+            ? `<span class="rating-badge"><i class="fa-solid fa-star"></i>${r.overall_rating.replace(/_/g,' ')}</span>`
+            : '';
+
+        const teachingRaw  = (r.key_observations || '').trim();
+        const beneRaw      = (r.key_observations_bene_audio || '').trim();
+
+        const teachingEsc  = escHtml(teachingRaw).replace(/\n/g,'<br>');
+        const beneEsc      = escHtml(beneRaw).replace(/\n/g,'<br>');
+
+        const teachingHtml = teachingRaw
+            ? `<div class="obs-text">${renderWithUrdu(teachingEsc, teachingRaw)}</div>`
+            : '<div class="obs-empty">No teaching observations recorded</div>';
+
+        const beneHtml = beneRaw
+            ? `<div class="obs-text">${renderWithUrdu(beneEsc, beneRaw)}</div>`
+            : '<div class="obs-empty">No beneficiary observations recorded</div>';
+
+        html += `
+        <div class="tl-item" style="animation-delay:${idx * 0.04}s">
+            <div class="tl-dot"></div>
+            <div class="report-card">
+                <div class="report-card-head">
+                    <div class="report-meta">
+                        <div class="report-date"><i class="fa-regular fa-calendar" style="margin-right:5px; color:var(--primary);"></i>${r.review_date || '—'}</div>
+                        <div class="report-duration">Duration: ${duration}</div>
+                        <div class="report-reviewer">Reviewer: ${r.Audio_reviewer_name || '—'}</div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                        ${dayBadge}
+                        ${ratingDisplay}
+                        ${statusBadge}
+                    </div>
+                </div>
+                <div class="report-body">
+                    <div class="obs-section">
+                        <div class="obs-label">Teaching Audits</div>
+                        ${teachingHtml}
+                    </div>
+                    <div class="obs-section">
+                        <div class="obs-label">Bene Audits</div>
+                        ${beneHtml}
+                    </div>
+                </div>
+            </div>
+        </div>`;
+    });
+
+    document.getElementById('timeline-inner').innerHTML = html;
+    document.getElementById('export-word-btn').style.display = 'inline-flex';
+    document.getElementById('export-word-btn').onclick = () => exportToWord(trainerName, records, meta, latestReviewer);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// TRAINER INFO STRIP
+// ═══════════════════════════════════════════════════════════════
+function renderTrainerInfo(name, meta, latestReviewer) {
+    const strip = document.getElementById('trainer-info-strip');
+    const grid  = document.getElementById('trainer-info-grid');
+
+    const items = [
+        ['Trainer Name',         name],
+        ['CNIC',                 meta.cnic],
+        ['Province',             meta.province],
+        ['District',             meta.district],
+        ['Pair Name',            meta.pair],
+        ['Assigned IC',          meta.ic],
+        ['Provincial Coord.',    meta.pc],
+        ['Training Language',    meta.language],
+        ['Latest Reviewer',      latestReviewer],
+    ];
+
+    grid.innerHTML = items.map(([label, val]) => `
+        <div class="info-chip">
+            <span class="chip-label">${label}</span>
+            <span class="chip-value">${val || '—'}</span>
+        </div>
+    `).join('');
+
+    strip.style.display = 'block';
+}
+
+// ═══════════════════════════════════════════════════════════════
+// STATS
+// ═══════════════════════════════════════════════════════════════
+function updateStats(records) {
+    const total    = records.length;
+    const trainers = new Set(records.map(r => (r.trainer_name||'').trim()).filter(Boolean)).size;
+
+    let ratingSum = 0, ratingCnt = 0;
+    records.forEach(r => {
+        if (!r.overall_rating) return;
+        const m = r.overall_rating.match(/^(\d+(?:\.\d+)?)/);
+        if (m) { ratingSum += parseFloat(m[1]); ratingCnt++; }
+    });
+    const avgRating = ratingCnt ? (ratingSum / ratingCnt).toFixed(1) : '—';
+
+    const issues = records.filter(r =>
+        /no audio|missing|not submitted|issue/i.test(
+            (r.key_observations || '') + (r.key_observations_bene_audio || '')
+        )
+    ).length;
+
+    document.getElementById('stat-total').textContent    = total;
+    document.getElementById('stat-trainers').textContent = currentTrainer ? '1' : trainers;
+    document.getElementById('stat-rating').textContent   = avgRating;
+    document.getElementById('stat-issues').textContent   = issues;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EXPORT TO WORD
+// ═══════════════════════════════════════════════════════════════
+function buildMixedRuns(text) {
+    const { TextRun } = window.docx;
+    if (!text) return [new TextRun({ text: '', size: 19 })];
+
+    const lines = String(text).split('\n');
+    const runs  = [];
+
+    lines.forEach((line, i) => {
+        const isUrdu = containsUrdu(line);
+        runs.push(new TextRun({
+            text: line,
+            size: isUrdu ? 22 : 19,
+            font: isUrdu ? 'Noto Nastaliq Urdu' : 'Calibri',
+            rtl:  isUrdu,
+        }));
+        if (i < lines.length - 1) {
+            runs.push(new TextRun({ break: 1 }));
+        }
+    });
+
+    return runs;
+}
+
+function exportToWord(trainerName, records, meta, latestReviewer) {
+    if (!window.docx) {
+        alert('docx library not loaded. Check internet.');
+        return;
+    }
+
+    const { Packer, Document, Paragraph, TextRun, Table, TableRow, TableCell,
+            WidthType, AlignmentType, BorderStyle } = window.docx;
+
+    const start = records.length ? records[records.length - 1].review_date : '—';
+    const end   = records.length ? records[0].review_date : '—';
+
+    function plainCell(text, bold = false, pct = null) {
+        const opts = {
+            children: [new Paragraph({
+                children: [new TextRun({ text: String(text), bold, size: 19, font: 'Calibri' })]
+            })]
+        };
+        if (pct) opts.width = { size: parseInt(pct), type: WidthType.PERCENTAGE };
+        return new TableCell(opts);
+    }
+
+    function mixedCell(rawText, pct = null) {
+        const opts = {
+            children: [new Paragraph({
+                children: buildMixedRuns(rawText),
+                alignment: containsUrdu(rawText) ? AlignmentType.RIGHT : AlignmentType.LEFT,
+                bidirectional: containsUrdu(rawText),
+            })]
+        };
+        if (pct) opts.width = { size: parseInt(pct), type: WidthType.PERCENTAGE };
+        return new TableCell(opts);
+    }
+
+    const tableBorders = {
+        top:              { style: BorderStyle.SINGLE, size: 1, color: '2845d4' },
+        bottom:           { style: BorderStyle.SINGLE, size: 1, color: '2845d4' },
+        left:             { style: BorderStyle.SINGLE, size: 1, color: '2845d4' },
+        right:            { style: BorderStyle.SINGLE, size: 1, color: '2845d4' },
+        insideHorizontal: { style: BorderStyle.SINGLE, size: 1, color: 'e2e8f5' },
+        insideVertical:   { style: BorderStyle.SINGLE, size: 1, color: 'e2e8f5' },
+    };
+
+    const doc = new Document({
+        sections: [{
+            children: [
+                new Paragraph({
+                    children: [new TextRun({ text: 'SSPA DFLT – AR Fact Sheet', bold: true, size: 28, color: '2845d4', font: 'Calibri' })],
+                    alignment: AlignmentType.CENTER,
+                    spacing: { after: 120 }
+                }),
+                new Paragraph({
+                    children: [new TextRun({ text: trainerName, bold: true, size: 40, font: 'Calibri' })],
+                    alignment: AlignmentType.CENTER,
+                    spacing: { after: 180 }
+                }),
+                new Paragraph({
+                    children: [new TextRun({ text: `Period: ${start}  to  ${end}`, size: 22, color: '6b7fa3', font: 'Calibri' })],
+                    alignment: AlignmentType.CENTER,
+                    spacing: { after: 400 }
+                }),
+
+                ...[
+                    ['CNIC',               meta.cnic],
+                    ['Province',           meta.province],
+                    ['District',           meta.district],
+                    ['Pair Name',          meta.pair],
+                    ['Assigned IC',        meta.ic],
+                    ['Provincial Coord.',  meta.pc],
+                    ['Training Language',  meta.language],
+                    ['Latest Reviewer',    latestReviewer],
+                ].map(([label, val]) =>
+                    new Paragraph({
+                        children: [
+                            new TextRun({ text: label + ': ', bold: true, size: 22, font: 'Calibri' }),
+                            new TextRun({ text: val || '—', size: 22, font: 'Calibri' })
+                        ],
+                        spacing: { after: 140 }
+                    })
+                ),
+
+                new Paragraph({ spacing: { after: 200 } }),
+
+                new Table({
+                    width: { size: 100, type: WidthType.PERCENTAGE },
+                    borders: tableBorders,
+                    rows: [
+                        new TableRow({
+                            tableHeader: true,
+                            children: [
+                                plainCell('Review Date',      true, '15'),
+                                plainCell('Day / Duration',   true, '20'),
+                                plainCell('Audit Details',    true, '65'),
+                            ]
+                        }),
+
+                        ...records.map(r => {
+                            const duration = formatDuration(r.hours, r.minutes);
+
+                            const combinedAuditText =
+                                `Teaching Audit :\n\n` +
+                                (r.key_observations || 'No teaching observations recorded.') +
+                                `\n\n\n` +
+                                `Bene Audit :\n\n` +
+                                (r.key_observations_bene_audio || 'No beneficiary observations recorded.');
+
+                            return new TableRow({
+                                children: [
+                                    plainCell(r.review_date || '—'),
+                                    new TableCell({
+                                        width: { size: 20, type: WidthType.PERCENTAGE },
+                                        children: [
+                                            new Paragraph({
+                                                children: [
+                                                    new TextRun({ text: r.is_day || '—', bold: true, size: 19, font: 'Calibri' }),
+                                                    new TextRun({ break: 1 }),
+                                                    new TextRun({ text: duration, size: 17, color: '6b7fa3', font: 'Calibri' }),
+                                                ]
+                                            })
+                                        ]
+                                    }),
+                                    mixedCell(combinedAuditText, '65'),
+                                ]
+                            });
+                        })
+                    ]
+                })
+            ]
+        }]
+    });
+
+    Packer.toBlob(doc).then(blob => {
+        const safeName = trainerName.replace(/[^a-zA-Z0-9 ]/g, '_');
+        saveAs(blob, `AR_FactSheet_${safeName}_${start}_to_${end}.docx`);
+    }).catch(err => alert('Export failed: ' + err.message));
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PRINT DISTRICT REPORT
+// ═══════════════════════════════════════════════════════════════
+function printDistrictReport() {
+    const district = document.getElementById('districtSelect').value;
+    const from = document.getElementById('dateFrom').value;
+    const to = document.getElementById('dateTo').value;
+
+    if (district === 'All' || !district) {
+        alert("Please select a District first.");
+        return;
+    }
+
+    let filtered = allRecords.filter(r => {
+        const matchDistrict = r.district === district;
+        const date = r.review_date || '';
+        const matchFrom = from ? date >= from : true;
+        const matchTo = to ? date <= to : true;
+        return matchDistrict && matchFrom && matchTo;
+    });
+
+    if (filtered.length === 0) {
+        alert("No records found for the selected district and date range.");
+        return;
+    }
+
+    const trainers = [...new Set(filtered.map(r => r.trainer_name))].sort();
+    const printContainer = document.getElementById('print-section');
+    printContainer.innerHTML = '';
+
+    trainers.forEach(tName => {
+        const tRecords = filtered.filter(r => r.trainer_name === tName);
+        tRecords.sort((a,b) => (b.review_date||'').localeCompare(a.review_date||''));
+
+        const meta = trainerMeta[tName] || {};
+        const reviewer = tRecords[0]?.Audio_reviewer_name || '—';
+
+        let tableRows = tRecords.map(r => `
+            <tr>
+                <td>${r.review_date}</td>
+                <td>
+                    <strong>${r.is_day || '—'}</strong><br>
+                    <span style="font-size: 0.85em; color: #444;">Dur: ${formatDuration(r.hours, r.minutes)}</span>
+                </td>
+                <td>
+                    <div style="margin-bottom:8px;">
+                        <strong style="text-decoration:underline;">Teaching Audit:</strong><br>
+                        ${renderWithUrdu(escHtml(r.key_observations || '—').replace(/\n/g,'<br>'), r.key_observations)}
+                    </div>
+                    <div>
+                        <strong style="text-decoration:underline;">Bene Audit:</strong><br>
+                        ${renderWithUrdu(escHtml(r.key_observations_bene_audio || '—').replace(/\n/g,'<br>'), r.key_observations_bene_audio)}
+                    </div>
+                </td>
+            </tr>
+        `).join('');
+
+        printContainer.innerHTML += `
+            <div class="print-page">
+                <div style="text-align:center; border-bottom: 2px solid #000; margin-bottom: 20px; padding-bottom: 10px;">
+                    <h2 style="margin:0; text-transform: uppercase;">SSPA AR Fact Sheet</h2>
+                    <h1 style="margin:10px 0; font-size: 22pt;">${tName}</h1>
+                    <p style="font-size: 10pt; margin: 2px;">
+                        <strong>CNIC:</strong> ${meta.cnic || '—'} |
+                        <strong>Reviewer:</strong> ${reviewer} |
+                        <strong>District:</strong> ${district} |
+                        <strong>Period:</strong> ${from || 'Start'} to ${to || 'End'}
+                    </p>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width:15%">Review Date</th>
+                            <th style="width:18%">Day / Time</th>
+                            <th>Audit Observations & Key Findings</th>
+                        </tr>
+                    </thead>
+                    <tbody>${tableRows}</tbody>
+                </table>
+            </div>
+        `;
+    });
+
+    setTimeout(() => { window.print(); }, 500);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════════════════════
+function formatDuration(hours, minutes) {
+    const h = parseInt(hours  || '0', 10);
+    const m = parseInt(minutes || '0', 10);
+    if (isNaN(h) && isNaN(m)) return '—';
+    return `${String(isNaN(h)?0:h).padStart(2,'0')}:${String(isNaN(m)?0:m).padStart(2,'0')}`;
+}
+
+function escHtml(str) {
+    return String(str)
+        .replace(/&/g,'&amp;')
+        .replace(/</g,'&lt;')
+        .replace(/>/g,'&gt;')
+        .replace(/"/g,'&quot;');
+}
+
+function showLoading(on) {
+    document.getElementById('loading').classList.toggle('active', on);
+}
+
+function showEmptyTimeline(msg) {
+    document.getElementById('timeline-inner').innerHTML = `
+        <div class="empty-state">
+            <div class="empty-icon"><i class="fa-solid fa-ghost"></i></div>
+            <h3>No Reviews Found</h3>
+            <p>${msg}</p>
+        </div>`;
+    document.getElementById('trainer-info-strip').style.display = 'none';
+    document.getElementById('export-word-btn').style.display = 'none';
+    document.getElementById('timeline-title').textContent = 'AR Fact Sheet Timeline';
+    document.getElementById('timeline-count').textContent = '';
+}
+
+function showError(msg) {
+    document.getElementById('timeline-inner').innerHTML = `
+        <div class="empty-state">
+            <div class="empty-icon"><i class="fa-solid fa-circle-xmark" style="color:#ef4444;"></i></div>
+            <h3>Error</h3>
+            <p>${msg}</p>
+        </div>`;
+}
+</script>
+</body>
+</html>
