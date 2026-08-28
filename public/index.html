@@ -6,6 +6,7 @@
 <title>ARMS Dashboard</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
 <style>
   :root {
     --bg: #150e33;
@@ -42,6 +43,9 @@
 
     --neutral-light: rgba(255,255,255,0.07);
     --neutral-text: #d6d0f0;
+
+    --sidebar-w: 72px;
+    --sidebar-open: 250px;
   }
   * { box-sizing: border-box; }
   body {
@@ -57,6 +61,108 @@
     margin: 0;
   }
   .display { font-family: 'Space Grotesk', sans-serif; }
+
+  /* ═════════════════ LEFT HOVER SIDEBAR ═════════════════ */
+  #left-sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: var(--sidebar-w);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    box-shadow: 3px 0 20px rgba(0,0,0,0.35);
+    transition: width 0.32s cubic-bezier(.4,0,.2,1);
+    overflow: hidden;
+    z-index: 200;
+  }
+  #left-sidebar:hover { width: var(--sidebar-open); }
+  #left-sidebar:hover .sidebar-label { opacity: 1; transform: translateX(0); }
+  #left-sidebar:hover .sidebar-logo-text { opacity: 1; }
+
+  .sidebar-inner {
+    width: var(--sidebar-open);
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 1.25rem 0;
+  }
+
+  .sidebar-top {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.5rem 1.1rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 0.75rem;
+  }
+  .sidebar-icon-wrap {
+    width: 44px; height: 44px;
+    background: var(--accent-light);
+    border-radius: 0.75rem;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+  .sidebar-icon-wrap i { color: var(--accent); font-size: 1.1rem; }
+  .sidebar-logo-text {
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700;
+    font-size: 1.1rem;
+    color: var(--text);
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 0.2s ease 0.1s;
+  }
+
+  .nav-list { list-style: none; padding: 0 0.75rem; flex: 1; margin: 0; }
+  .nav-item { margin-bottom: 2px; }
+  .nav-item a {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    padding: 0.8rem 0.9rem;
+    border-radius: 0.65rem;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 0.88rem;
+    text-decoration: none;
+    transition: all 0.18s;
+    white-space: nowrap;
+  }
+  .nav-item a:hover { background: var(--surface-2); color: var(--accent-2-text); }
+  .nav-item a.active { background: var(--accent); color: white; }
+  .nav-item a.active .nav-icon { color: white; }
+  .nav-icon { width: 20px; text-align: center; flex-shrink: 0; font-size: 0.95rem; }
+  .sidebar-label { opacity: 0; transform: translateX(-6px); transition: all 0.2s ease 0.08s; }
+
+  #sidebar-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.55);
+    z-index: 190;
+    display: none;
+  }
+  #sidebar-overlay.active { display: block; }
+
+  #mobile-menu-btn {
+    display: none;
+    position: fixed;
+    top: 1rem; left: 1rem;
+    z-index: 210;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 0.65rem 0.8rem;
+    border-radius: 0.65rem;
+    cursor: pointer;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.4);
+  }
+  #mobile-menu-btn i { color: var(--accent); font-size: 1.2rem; }
+
+  @media (max-width: 900px) {
+    #left-sidebar { transform: translateX(-100%); width: var(--sidebar-open) !important; }
+    #left-sidebar.mobile-open { transform: translateX(0); }
+    #left-sidebar:hover { width: var(--sidebar-open) !important; }
+    #mobile-menu-btn { display: block; }
+    .container { margin-left: 0 !important; }
+  }
+  /* ═══════════════════════════════════════════════════════ */
 
   #loading {
     position: fixed; inset: 0; z-index: 999;
@@ -237,7 +343,7 @@
   .gate-error { color: var(--bad-text); font-size: 0.78rem; margin-top: -0.5rem; margin-bottom: 0.75rem; min-height: 1em; }
   .gate-hint { color: var(--muted); font-size: 0.72rem; margin-top: -0.5rem; margin-bottom: 0.75rem; line-height:1.5; }
 
-  .container { max-width: 1880px; width: 98%; margin: 0 auto; padding: 1.75rem 0 3rem; }
+  .container { max-width: 1880px; width: 98%; margin: 0 auto; padding: 1.75rem 0 3rem; margin-left: calc(var(--sidebar-w) + 1rem); transition: margin-left 0.32s cubic-bezier(.4,0,.2,1); }
   .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:1.5rem; flex-wrap:wrap; gap:0.75rem; }
   .topbar h1 { font-size:1.4rem; margin:0; color: var(--text); }
   .grid-gap { display:flex; flex-direction:column; gap:1.5rem; }
@@ -263,10 +369,44 @@
   .footnote { font-size:0.72rem; color:var(--muted); margin-top:0.75rem; line-height:1.5; }
   .empty-state { text-align:center; padding:2.5rem 1rem; color:var(--muted); font-size:0.85rem; }
   .admin-badge { background: var(--warn-light); color: var(--warn-text); }
-  @media (max-width: 700px){ .container{padding:1.25rem;} .topbar h1{font-size:1.15rem;} }
+  @media (max-width: 700px){ .container{padding:1.25rem; margin-left:0;} .topbar h1{font-size:1.15rem;} }
 </style>
 </head>
 <body>
+
+<!-- ===================== LEFT HOVER SIDEBAR ===================== -->
+<div id="sidebar-overlay"></div>
+
+<button id="mobile-menu-btn" aria-label="Open menu">
+    <i class="fa-solid fa-bars"></i>
+</button>
+
+<aside id="left-sidebar">
+    <div class="sidebar-inner">
+        <div class="sidebar-top">
+            <div class="sidebar-icon-wrap">
+                <i class="fa-solid fa-chart-column"></i>
+            </div>
+            <span class="sidebar-logo-text">ARMS</span>
+        </div>
+        <ul class="nav-list">
+            <li class="nav-item">
+                <a href="index.html">
+                    <i class="fa-solid fa-house nav-icon"></i>
+                    <span class="sidebar-label">Home</span>
+                </a>
+            </li>
+           
+            <li class="nav-item">
+                <a href="AR_Fact_sheets.html">
+                    <i class="fa-solid fa-file-lines nav-icon"></i>
+                    <span class="sidebar-label">AR Fact Sheets</span>
+                </a>
+            </li>
+        </ul>
+    </div>
+</aside>
+<!-- ================================================================ -->
 
 <!-- ===================== LOADING (checking existing session) ===================== -->
 <div id="loading">
@@ -467,6 +607,23 @@
 
 const $ = (id) => document.getElementById(id);
 const ALL_ARS_TOKEN = 'ALL';
+
+/* ---------------------------- Sidebar (mobile) ---------------------------- */
+(function initSidebar(){
+  const sidebar = document.getElementById('left-sidebar');
+  const overlay = document.getElementById('sidebar-overlay');
+  const menuBtn = document.getElementById('mobile-menu-btn');
+  if(!sidebar || !overlay || !menuBtn) return;
+
+  menuBtn.addEventListener('click', () => {
+    sidebar.classList.add('mobile-open');
+    overlay.classList.add('active');
+  });
+  overlay.addEventListener('click', () => {
+    sidebar.classList.remove('mobile-open');
+    overlay.classList.remove('active');
+  });
+})();
 
 let isAdmin = false;
 let currentAR = null;       // display name of the AR currently being viewed

@@ -684,7 +684,6 @@
             th { background-color: #f0f0f0 !important; -webkit-print-color-adjust: exact; }
         }
     </style>
-    <script src="assets/js/sidebar-permissions.js"></script>
 </head>
 <body>
 
@@ -715,9 +714,15 @@
             <li class="nav-item">
                 <a href="index.html">
                     <i class="fa-solid fa-house nav-icon"></i>
-                    <span class="sidebar-label">ARMS</span>
+                    <span class="sidebar-label">Home</span>
                 </a>
-            </li> 
+            </li>
+            <li class="nav-item">
+                <a href="AR_Fact_sheets.html" class="active">
+                    <i class="fa-solid fa-file-lines nav-icon"></i>
+                    <span class="sidebar-label">AR Fact Sheets</span>
+                </a>
+            </li>
         </ul>
     </div>
 </aside>
@@ -864,24 +869,41 @@
 
 <script>
 // ═══════════════════════════════════════════════════════════════
-// DATA SOURCE
-// Database : ARMS_Data
-// Table    : audio_review_sspa
+// DATA SOURCES
 //
-// Columns consumed from the table (only these 16 fields are used
-// anywhere in this deck):
-//   trainer_name, cnic (mapped from requested "trainer_cnic"),
-//   pair, district, province, assigned_ic,
-//   provincial_coordinator (NOT present in the given table schema —
-//     will render "—" unless the API adds it),
-//   training_language, review_date, is_day, hours, minutes,
-//   Audio_reviewer_name, overall_rating, key_observations,
-//   key_observations_bene_audio
+// 1) audio_review_sspa — the actual audit/review records shown in
+//    the timeline. Columns consumed here:
+//      trainer_name, cnic, pair, district, province, assigned_ic,
+//      training_language, review_date, is_day, hours, minutes,
+//      Audio_reviewer_name, overall_rating, key_observations,
+//      key_observations_bene_audio
 //
-// Adjust API_LIST_URL / API_FILTER_URL below to match your backend.
+// 2) trainer_info_sspa — the AUTHORITATIVE roster of trainers and
+//    their district/province/etc. This is used to:
+//      a) populate the District / Province filter dropdowns
+//      b) decide which trainers appear when a District/Province is
+//         selected (matched by trainer name -> trainer_info_sspa row)
+//      c) fill in richer trainer-info-strip fields (provincial
+//         coordinator, focal person, team lead, classification)
+//    A trainer's audio_review_sspa rows are only used as a fallback
+//    for district/province if that trainer has no trainer_info_sspa
+//    entry at all.
 // ═══════════════════════════════════════════════════════════════
-const API_LIST_URL   = '/api/audio-review-sspa';           // expects { rows: [...], pages: n }, paginated
-const API_FILTER_URL = '/api/audio-review-sspa-filter-opts'; // optional: pre-computed filter option lists
+const API_LIST_URL          = '/api/audio-review-sspa';           // expects { rows: [...], pages: n }, paginated
+const API_FILTER_URL        = '/api/audio-review-sspa-filter-opts'; // optional
+const API_TRAINER_INFO_URL  = '/api/trainer-info-sspa';           // expects { rows: [...] }
+
+// ═══════════════════════════════════════════════════════════════
+// NAME NORMALIZATION (for matching trainer names across tables)
+// ═══════════════════════════════════════════════════════════════
+function normalizeName(v) {
+    return (v || '')
+        .toString()
+        .trim()
+        .toLowerCase()
+        .replace(/[_\-]+/g, ' ')
+        .replace(/\s+/g, ' ');
+}
 
 // ═══════════════════════════════════════════════════════════════
 // URDU DETECTION UTILITY
@@ -907,12 +929,16 @@ function renderWithUrdu(escapedHtml, rawText) {
 // ═══════════════════════════════════════════════════════════════
 // STATE
 // ═══════════════════════════════════════════════════════════════
-let allRecords     = [];
-let filterOpts     = {};
-let trainerIndex   = {};
-let trainerMeta    = {};
-let allTrainers    = [];
-let currentTrainer = null;
+let allRecords       = [];
+let filterOpts        = {};
+let trainerIndex      = {};   // normalizedName -> [records] (audio_review_sspa rows)
+let trainerMeta       = {};   // normalizedName -> merged meta (trainer_info_sspa preferred)
+let trainerDisplayName= {};   // normalizedName -> best display-case name
+let allTrainers       = [];   // list of DISPLAY names (sorted)
+let currentTrainer    = null; // display name currently shown
+
+let trainerInfoRows   = [];   // raw trainer_info_sspa rows
+let trainerInfoIndex  = {};   // normalizedName -> trainer_info_sspa row
 
 // ═══════════════════════════════════════════════════════════════
 // SIDEBAR MOBILE
@@ -938,8 +964,13 @@ document.addEventListener('DOMContentLoaded', init);
 async function init() {
     showLoading(true);
     try {
-        await loadAllRecords();
+        await Promise.all([
+            loadAllRecords(),
+            loadTrainerInfo(),
+        ]);
         try { filterOpts = await apiFetch(API_FILTER_URL); } catch (e) { filterOpts = {}; }
+
+        buildTrainerInfoIndex();
         buildTrainerIndex();
         populateFilters();
         bindFilters();
@@ -952,9 +983,7 @@ async function init() {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// DATA FETCHING
-// Pulls only the 16 fields this deck needs from each row returned
-// by the API (extra columns from audio_review_sspa are ignored).
+// DATA FETCHING — audio_review_sspa
 // ═══════════════════════════════════════════════════════════════
 async function loadAllRecords() {
     const raw = [];
@@ -969,17 +998,14 @@ async function loadAllRecords() {
     allRecords = raw.map(mapRow);
 }
 
-// Slice the wider audio_review_sspa row down to the 16 fields this
-// fact-sheet deck actually uses.
 function mapRow(r) {
     return {
         trainer_name:               r.trainer_name || '',
-        trainer_cnic:                r.cnic || '',                         // table column is "cnic"
+        trainer_cnic:                r.cnic || '',
         pair:                        r.pair || '',
         district:                    r.district || '',
         province:                    r.province || '',
         assigned_ic:                 r.assigned_ic || '',
-        provincial_coordinator:      r.provincial_coordinator || '',        // not in given schema — passthrough only
         training_language:           r.training_language || '',
         review_date:                 r.review_date || '',
         is_day:                      r.is_day || '',
@@ -990,6 +1016,51 @@ function mapRow(r) {
         key_observations:            r.key_observations || '',
         key_observations_bene_audio: r.key_observations_bene_audio || '',
     };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DATA FETCHING — trainer_info_sspa (authoritative roster)
+// ═══════════════════════════════════════════════════════════════
+async function loadTrainerInfo() {
+    try {
+        const r = await apiFetch(API_TRAINER_INFO_URL);
+        trainerInfoRows = (r.rows || []).map(mapTrainerInfoRow);
+    } catch (e) {
+        // Non-fatal: fall back to whatever district/province exists on
+        // the audio_review_sspa rows themselves.
+        console.warn('trainer_info_sspa not available, falling back to audio_review_sspa district/province:', e.message);
+        trainerInfoRows = [];
+    }
+}
+
+function mapTrainerInfoRow(r) {
+    return {
+        name:                   r.name || '',
+        cnic:                   r.cnic || '',
+        pair:                   r.pair || '',
+        assigned_ic:            r.assigned_ic || '',
+        ph_number:              r.ph_number || '',
+        province:               r.province || '',
+        district:               r.district || '',
+        tehsil:                 r.tehsil || '',
+        duty_station:           r.duty_station || '',
+        focal_person:           r.focal_person || '',
+        provincial_coordinator: r.provincial_coordinator || '',
+        team_lead:              r.team_lead || '',
+        classification:         r.classification || '',
+        AR:                     r.AR || '',
+        model:                  r.model || '',
+    };
+}
+
+function buildTrainerInfoIndex() {
+    trainerInfoIndex = {};
+    trainerInfoRows.forEach(row => {
+        const key = normalizeName(row.name);
+        if (!key) return;
+        // If duplicate names exist, keep the first non-empty one.
+        if (!trainerInfoIndex[key]) trainerInfoIndex[key] = row;
+    });
 }
 
 async function apiFetch(url) {
@@ -1003,31 +1074,73 @@ async function apiFetch(url) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// INDEX BUILDER
+// INDEX BUILDER (audio_review_sspa, keyed by normalized trainer name)
+// trainer_info_sspa is the source of truth for district/province/etc
+// whenever a matching entry exists; audio_review_sspa's own fields
+// are only used as a fallback for trainers missing from the roster.
 // ═══════════════════════════════════════════════════════════════
 function buildTrainerIndex() {
-    trainerIndex = {};
-    trainerMeta  = {};
+    trainerIndex       = {};
+    trainerMeta        = {};
+    trainerDisplayName = {};
 
     allRecords.forEach(r => {
-        const name = (r.trainer_name || '').trim();
-        if (!name) return;
-        if (!trainerIndex[name]) {
-            trainerIndex[name] = [];
-            trainerMeta[name] = {
-                pair:                   r.pair                   || '—',
-                district:               r.district               || '—',
-                province:               r.province               || '—',
-                ic:                     r.assigned_ic            || '—',
-                language:               r.training_language      || '—',
-                pc:                     r.provincial_coordinator || '—',
-                cnic:                   r.trainer_cnic           || '—',
+        const rawName = (r.trainer_name || '').trim();
+        if (!rawName) return;
+        const key = normalizeName(rawName);
+
+        if (!trainerDisplayName[key]) trainerDisplayName[key] = rawName;
+        if (!trainerIndex[key]) trainerIndex[key] = [];
+        trainerIndex[key].push(r);
+
+        if (!trainerMeta[key]) {
+            const info = trainerInfoIndex[key]; // may be undefined
+            trainerMeta[key] = {
+                pair:                   (info && info.pair)                   || r.pair                 || '—',
+                district:               (info && info.district)               || r.district              || '—',
+                province:               (info && info.province)               || r.province              || '—',
+                ic:                     (info && info.assigned_ic)            || r.assigned_ic           || '—',
+                language:               r.training_language                                              || '—',
+                pc:                     (info && info.provincial_coordinator)                             || '—',
+                cnic:                   (info && info.cnic)                   || r.trainer_cnic          || '—',
+                focal_person:           (info && info.focal_person)                                       || '—',
+                team_lead:              (info && info.team_lead)                                          || '—',
+                classification:         (info && info.classification)                                     || '—',
+                tehsil:                 (info && info.tehsil)                                             || '—',
+                duty_station:           (info && info.duty_station)                                       || '—',
+                inRoster:               !!info,
             };
         }
-        trainerIndex[name].push(r);
     });
 
-    allTrainers = Object.keys(trainerIndex).sort();
+    // Also register trainers who exist in trainer_info_sspa but have NO
+    // audio_review_sspa rows yet, so District/Province filters that rely
+    // on the roster still find them (they just won't have a timeline).
+    trainerInfoRows.forEach(info => {
+        const key = normalizeName(info.name);
+        if (!key || trainerMeta[key]) return;
+        trainerDisplayName[key] = info.name;
+        trainerIndex[key] = trainerIndex[key] || [];
+        trainerMeta[key] = {
+            pair:                   info.pair                   || '—',
+            district:               info.district               || '—',
+            province:               info.province               || '—',
+            ic:                     info.assigned_ic            || '—',
+            language:               '—',
+            pc:                     info.provincial_coordinator || '—',
+            cnic:                   info.cnic                   || '—',
+            focal_person:           info.focal_person           || '—',
+            team_lead:              info.team_lead               || '—',
+            classification:         info.classification         || '—',
+            tehsil:                 info.tehsil                 || '—',
+            duty_station:           info.duty_station           || '—',
+            inRoster:               true,
+        };
+    });
+
+    allTrainers = Object.keys(trainerDisplayName)
+        .map(key => trainerDisplayName[key])
+        .sort((a, b) => a.localeCompare(b));
 
     Object.values(trainerIndex).forEach(arr =>
         arr.sort((a,b) => (b.review_date||'').localeCompare(a.review_date||''))
@@ -1036,10 +1149,19 @@ function buildTrainerIndex() {
 
 // ═══════════════════════════════════════════════════════════════
 // POPULATE FILTERS
+// District / Province options come from trainer_info_sspa (the
+// authoritative roster) when available, unioned with whatever shows
+// up on audio_review_sspa rows so nothing gets silently hidden if a
+// trainer isn't in the roster yet.
 // ═══════════════════════════════════════════════════════════════
 function populateFilters() {
-    const districts = [...new Set(allRecords.map(r => r.district).filter(Boolean))].sort();
-    const provinces = [...new Set(allRecords.map(r => r.province).filter(Boolean))].sort();
+    const districtsFromRoster = trainerInfoRows.map(r => r.district).filter(Boolean);
+    const provincesFromRoster = trainerInfoRows.map(r => r.province).filter(Boolean);
+    const districtsFromRecords = allRecords.map(r => r.district).filter(Boolean);
+    const provincesFromRecords = allRecords.map(r => r.province).filter(Boolean);
+
+    const districts = [...new Set([...districtsFromRoster, ...districtsFromRecords])].sort();
+    const provinces = [...new Set([...provincesFromRoster, ...provincesFromRecords])].sort();
     const reviewers = [...new Set(allRecords.map(r => r.Audio_reviewer_name).filter(Boolean))].sort();
     const ratings   = [...new Set(allRecords.map(r => r.overall_rating).filter(Boolean))].sort();
 
@@ -1085,7 +1207,8 @@ function bindFilters() {
 
         if (!term) { suggDiv.style.display = 'none'; refreshTrainerList(); return; }
 
-        const matches = allTrainers.filter(n => n.toLowerCase().includes(term)).slice(0, 12);
+        const candidateNames = currentFilteredTrainerNames();
+        const matches = candidateNames.filter(n => n.toLowerCase().includes(term)).slice(0, 12);
         matches.forEach(name => {
             const div = document.createElement('div');
             div.textContent = name;
@@ -1124,20 +1247,41 @@ function bindFilters() {
     );
 }
 
-function refreshTrainerList() {
+// Returns the list of trainer DISPLAY names matching the current
+// District/Province selection, using trainer_info_sspa as the source
+// of truth (trainerMeta[key].district / .province, which is already
+// roster-preferred — see buildTrainerIndex).
+function currentFilteredTrainerNames() {
     const dist = document.getElementById('districtSelect').value;
     const prov = document.getElementById('provinceSelect').value;
+
+    return allTrainers.filter(name => {
+        const key = normalizeName(name);
+        const meta = trainerMeta[key];
+        if (!meta) return false;
+        if (dist !== 'All' && meta.district !== dist) return false;
+        if (prov !== 'All' && meta.province !== prov) return false;
+        return true;
+    });
+}
+
+function refreshTrainerList() {
     const trainSel = document.getElementById('trainerSelect');
-
-    let candidates = allRecords;
-    if (dist !== 'All') candidates = candidates.filter(r => r.district === dist);
-    if (prov !== 'All') candidates = candidates.filter(r => r.province === prov);
-
-    const trainers = [...new Set(candidates.map(r => (r.trainer_name||'').trim()).filter(Boolean))].sort();
+    const trainers = currentFilteredTrainerNames();
 
     trainSel.innerHTML = '<option value="" disabled selected>Select Trainer</option>';
     trainers.forEach(t => trainSel.appendChild(new Option(t, t)));
     trainSel.disabled = trainers.length === 0;
+
+    // If the trainer currently shown no longer matches the new
+    // District/Province filter, clear the timeline back to the
+    // "select a trainer" empty state.
+    if (currentTrainer && !trainers.includes(currentTrainer)) {
+        currentTrainer = null;
+        document.getElementById('searchBox').value = '';
+        showEmptyTimeline('Select a trainer that matches the current District/Province filter.');
+        updateStats(allRecords);
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1145,12 +1289,9 @@ function refreshTrainerList() {
 // ═══════════════════════════════════════════════════════════════
 function renderTimeline(trainerName) {
     currentTrainer = trainerName;
+    const key = normalizeName(trainerName);
 
-    let records = [...(trainerIndex[trainerName] || [])];
-    if (!records.length) {
-        showEmptyTimeline('No reviews found for this trainer.');
-        return;
-    }
+    let records = [...(trainerIndex[key] || [])];
 
     const from   = document.getElementById('dateFrom').value;
     const to     = document.getElementById('dateTo').value;
@@ -1164,9 +1305,9 @@ function renderTimeline(trainerName) {
 
     records.sort((a,b) => (b.review_date||'').localeCompare(a.review_date||''));
 
-    updateStats(records);
+    updateStats(records.length ? records : (trainerIndex[key] || []));
 
-    const meta = trainerMeta[trainerName] || {};
+    const meta = trainerMeta[key] || {};
     const latestReviewer = records.length ? (records[0].Audio_reviewer_name || '—') : '—';
     renderTrainerInfo(trainerName, meta, latestReviewer);
 
@@ -1175,11 +1316,14 @@ function renderTimeline(trainerName) {
         records.length === 0 ? 'No matching records' : `${records.length} review${records.length !== 1 ? 's' : ''}`;
 
     if (!records.length) {
+        const reason = (trainerIndex[key] || []).length === 0
+            ? 'This trainer has no audio review records yet.'
+            : 'Try adjusting the date range, reviewer, or rating filters.';
         document.getElementById('timeline-inner').innerHTML = `
             <div class="empty-state">
                 <div class="empty-icon"><i class="fa-solid fa-filter-circle-xmark"></i></div>
                 <h3>No Matching Reviews</h3>
-                <p>Try adjusting the date range, reviewer, or rating filters.</p>
+                <p>${reason}</p>
             </div>`;
         document.getElementById('export-word-btn').style.display = 'none';
         return;
@@ -1271,6 +1415,8 @@ function renderTrainerInfo(name, meta, latestReviewer) {
         ['Pair Name',            meta.pair],
         ['Assigned IC',          meta.ic],
         ['Provincial Coord.',    meta.pc],
+        ['Focal Person',         meta.focal_person],
+        ['Team Lead',            meta.team_lead],
         ['Training Language',    meta.language],
         ['Latest Reviewer',      latestReviewer],
     ];
@@ -1407,6 +1553,8 @@ function exportToWord(trainerName, records, meta, latestReviewer) {
                     ['Pair Name',          meta.pair],
                     ['Assigned IC',        meta.ic],
                     ['Provincial Coord.',  meta.pc],
+                    ['Focal Person',       meta.focal_person],
+                    ['Team Lead',          meta.team_lead],
                     ['Training Language',  meta.language],
                     ['Latest Reviewer',    latestReviewer],
                 ].map(([label, val]) =>
@@ -1477,6 +1625,10 @@ function exportToWord(trainerName, records, meta, latestReviewer) {
 
 // ═══════════════════════════════════════════════════════════════
 // PRINT DISTRICT REPORT
+// Trainers included are those whose ROSTER district (trainer_info_sspa,
+// with fallback to their audio_review_sspa district) matches the
+// selected district — not merely trainers who happen to have a review
+// row tagged with that district.
 // ═══════════════════════════════════════════════════════════════
 function printDistrictReport() {
     const district = document.getElementById('districtSelect').value;
@@ -1488,28 +1640,37 @@ function printDistrictReport() {
         return;
     }
 
-    let filtered = allRecords.filter(r => {
-        const matchDistrict = r.district === district;
-        const date = r.review_date || '';
-        const matchFrom = from ? date >= from : true;
-        const matchTo = to ? date <= to : true;
-        return matchDistrict && matchFrom && matchTo;
+    const trainerNames = allTrainers.filter(name => {
+        const key = normalizeName(name);
+        const meta = trainerMeta[key];
+        return meta && meta.district === district;
     });
 
-    if (filtered.length === 0) {
-        alert("No records found for the selected district and date range.");
+    if (trainerNames.length === 0) {
+        alert("No trainers found for the selected district.");
         return;
     }
 
-    const trainers = [...new Set(filtered.map(r => r.trainer_name))].sort();
     const printContainer = document.getElementById('print-section');
     printContainer.innerHTML = '';
+    let pagesRendered = 0;
 
-    trainers.forEach(tName => {
-        const tRecords = filtered.filter(r => r.trainer_name === tName);
+    trainerNames.forEach(tName => {
+        const key = normalizeName(tName);
+        let tRecords = [...(trainerIndex[key] || [])];
+
+        tRecords = tRecords.filter(r => {
+            const date = r.review_date || '';
+            const matchFrom = from ? date >= from : true;
+            const matchTo = to ? date <= to : true;
+            return matchFrom && matchTo;
+        });
+
+        if (tRecords.length === 0) return; // skip trainers with no reviews in range
+
         tRecords.sort((a,b) => (b.review_date||'').localeCompare(a.review_date||''));
 
-        const meta = trainerMeta[tName] || {};
+        const meta = trainerMeta[key] || {};
         const reviewer = tRecords[0]?.Audio_reviewer_name || '—';
 
         let tableRows = tRecords.map(r => `
@@ -1556,7 +1717,14 @@ function printDistrictReport() {
                 </table>
             </div>
         `;
+        pagesRendered++;
     });
+
+    if (pagesRendered === 0) {
+        printContainer.innerHTML = '';
+        alert("No records found for the selected district and date range.");
+        return;
+    }
 
     setTimeout(() => { window.print(); }, 500);
 }
