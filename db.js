@@ -9,40 +9,14 @@
 //     that column exists; otherwise falls back to trainer_info_sspa.AR.
 //   - "assigned" audio cells require a real value (placeholder text like
 //     "No Audio" / "N/A" / "-" doesn't count).
-//   - Dates are normalized to yyyy-mm-dd wherever they're displayed,
-//     tolerating mixed formats across columns/sources.
+//   - Review match (tick) requires AR + trainer_name + Date, all three.
+//   - Dates are normalized to yyyy-mm-dd before comparing, tolerating
+//     mixed formats across columns/sources.
 //   - Total Assigned Audits / Forms Received / Pending Forms only count
 //     rows with a real Teaching Audio link. Registration Forms counts
 //     registration-only rows (no Teaching Audio) that got matched.
 //   - Rows with nothing assigned at all (no Teaching Audio, no
 //     Registration 1-4) are dropped entirely.
-//
-// ─────────────────────────────────────────────────────────────────────
-// REVIEW MATCHING — CHANGED (see explanation below)
-// ─────────────────────────────────────────────────────────────────────
-// The tick/cross (received vs pending) used to require an EXACT date
-// match between an assigned audit's `date` and a submitted review's
-// `review_date`, for the same AR + trainer. In practice, ARs sometimes
-// type the wrong review_date on the submission form (e.g. an audit
-// assigned for 2026-08-03 gets submitted with review_date 2026-08-04).
-// Since the date typed on the form isn't reliable, exact-date matching
-// was under-counting real submissions as "pending".
-//
-// New rule — matching by SUBMISSION COUNT per trainer, ignoring date:
-//   1. Group this AR's assigned audits by trainer (fuzzy-matched, same
-//      tolerance as before, so spelling drift in the trainer name
-//      doesn't split one trainer into two buckets).
-//   2. Count how many review forms this AR submitted for that trainer,
-//      across ANY date (audio_review_sspa rows where
-//      Audio_reviewer_name matches this AR and trainer_name fuzzy-
-//      matches the group).
-//   3. If submitted count >= assigned count for that trainer, ALL of
-//      that trainer's assigned rows are marked "received".
-//   4. If submitted count < assigned count, that many rows are marked
-//      "received" — picked in ascending date order purely to get a
-//      stable, deterministic result, not because the date is trusted —
-//      and the remaining rows stay "pending".
-// ─────────────────────────────────────────────────────────────────────
 
 const path = require('path');
 const Database = require('better-sqlite3');
@@ -71,13 +45,14 @@ function normalizeAR(v) {
   return norm(v).toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-// Used when matching trainer names across tables/forms. Names are typed
-// by hand and drift from the official spelling in small ways — dropped
-// or extra underscores, case differences, truncated suffixes (official
-// "..._SBBU_S" submitted as "..._sbbu", official "..._SUT" submitted as
-// "..._SU"). This does NOT affect AR ownership, trainer filters, or what's
-// displayed in the table — those all still use the exact original
-// trainer_name untouched.
+// Used ONLY when matching audio_review_sspa.trainer_name against
+// assigned_audits.trainer_name for the tick/cross decision. Review forms
+// are typed by hand and drift from the official assigned_audits spelling
+// in small ways — dropped/extra underscores, case, and truncated suffixes
+// (official "..._SBBU_S" submitted as "..._sbbu", official "..._SUT"
+// submitted as "..._SU"). This does NOT affect AR ownership, trainer
+// filters, or what's displayed in the table — those all still use the
+// exact original trainer_name untouched.
 function stripToAlnum(v) {
   return norm(v).toLowerCase().replace(/[^a-z0-9]/g, '');
 }
@@ -228,10 +203,7 @@ function getAllARNames() {
 
 /* ---------------------------- core dataset builder ---------------------------- */
 
-// Pure function mirroring the browser's computeDatasetForAR() — with the
-// review-matching rule now based on submission COUNT per trainer instead
-// of exact date matching (see the big comment block at the top of this
-// file for why).
+// Pure function mirroring the browser's computeDatasetForAR() exactly.
 function computeDatasetForAR(arName) {
   const arKey = normalizeAR(arName);
   let assigned;
@@ -250,88 +222,52 @@ function computeDatasetForAR(arName) {
 
   if (assigned.length === 0) return [];
 
-  // This AR's submitted review forms, across ALL dates — date is
-  // intentionally ignored here; only trainer identity matters for the
-  // new matching rule.
+  // Review match: AR + trainer_name + Date, all three required. Trainer
+  // name comparison uses trainerNamesLooselyMatch() (tolerant of small
+  // spelling/format drift), NOT exact equality, since review-form trainer
+  // names are manually typed and drift from the official
+  // assigned_audits.trainer_name spelling. Reviews are grouped by date
+  // first (cheap, exact) so the fuzzy comparison only ever runs against
+  // same-day candidates for this AR — a small list in practice.
   const reviews = getAllAudioReviews().filter(r => normalizeAR(r.Audio_reviewer_name) === arKey);
-
-  // ── Step 1: group this AR's assigned rows by trainer (fuzzy-matched) ──
-  // Each group's canonicalName is the trainer_name of the first row that
-  // started the group; later rows just need to loosely match it.
-  const trainerGroups = []; // [{ canonicalName, rows: [assigned row, ...] }]
-  assigned.forEach(row => {
-    let group = trainerGroups.find(g => trainerNamesLooselyMatch(g.canonicalName, row.trainer_name));
-    if (!group) {
-      group = { canonicalName: row.trainer_name, rows: [] };
-      trainerGroups.push(group);
-    }
-    group.rows.push(row);
+  const reviewsByDate = new Map(); // normalized date -> [trainer_name, ...]
+  reviews.forEach(r => {
+    const d = normalizeDate(r.review_date);
+    if (!d) return;
+    if (!reviewsByDate.has(d)) reviewsByDate.set(d, []);
+    reviewsByDate.get(d).push(r.trainer_name);
   });
 
-  // ── Step 2: count this AR's review submissions per trainer group ──
-  // A single review row counts once even if it happens to loosely match
-  // more than one group (shouldn't normally happen, but keeps counts
-  // from double-booking if two very similar trainer names both exist).
-  const claimedReviewIdx = new Set();
-  trainerGroups.forEach(group => {
-    let count = 0;
-    reviews.forEach((r, idx) => {
-      if (claimedReviewIdx.has(idx)) return;
-      if (trainerNamesLooselyMatch(group.canonicalName, r.trainer_name)) {
-        claimedReviewIdx.add(idx);
-        count++;
-      }
+  const rows = assigned.map(row => {
+    const regs = [1, 2, 3, 4].map(i => {
+      const raw = norm(row['registration_' + i]);
+      return { n: i, value: raw, assigned: hasAudioLink(raw) };
     });
-    group.reviewCount = count;
-  });
+    const teachingRaw = norm(row.teaching_audio);
+    const teachingAssigned = hasAudioLink(teachingRaw);
+    const regAssignedCount = regs.filter(r => r.assigned).length;
+    const units = (teachingAssigned ? 1 : 0) + regAssignedCount;
 
-  // ── Step 3: build output rows, marking "received" by count, not date ──
-  const rows = [];
-  trainerGroups.forEach(group => {
-    // Only rows that actually have something assigned count toward the
-    // trainer's "assigned" total for matching purposes (mirrors the
-    // existing units>0 filter below).
-    const candidateRows = group.rows
-      .map(row => {
-        const regs = [1, 2, 3, 4].map(i => {
-          const raw = norm(row['registration_' + i]);
-          return { n: i, value: raw, assigned: hasAudioLink(raw) };
-        });
-        const teachingRaw = norm(row.teaching_audio);
-        const teachingAssigned = hasAudioLink(teachingRaw);
-        const regAssignedCount = regs.filter(r => r.assigned).length;
-        const units = (teachingAssigned ? 1 : 0) + regAssignedCount;
-        return { row, regs, teachingRaw, teachingAssigned, regAssignedCount, units };
-      })
-      .filter(r => r.units > 0)
-      // Sorted oldest-first purely to give a stable, deterministic
-      // choice of WHICH rows count as "received" when the submitted
-      // count is less than the assigned count. This ordering is not
-      // relied on for correctness — the count itself is what drives
-      // the received/pending totals — it just avoids an arbitrary
-      // (unstable) row order each time the page loads.
-      .sort((a, b) => normalizeDate(a.row.date).localeCompare(normalizeDate(b.row.date)));
+    const candidates = reviewsByDate.get(normalizeDate(row.date)) || [];
+    const matched = candidates.some(reviewTrainerName =>
+      trainerNamesLooselyMatch(row.trainer_name, reviewTrainerName)
+    );
 
-    const matchedCount = Math.min(group.reviewCount, candidateRows.length);
-
-    candidateRows.forEach((c, idx) => {
-      const matched = idx < matchedCount;
-      rows.push({
-        id: c.row.id,
-        ar: assignedAuditsHasAR ? (norm(c.row.AR) || arName) : arName,
-        trainer_name: norm(c.row.trainer_name),
-        pair: norm(c.row.pair),
-        district: norm(c.row.district),
-        date: norm(c.row.date),
-        teaching_audio: c.teachingRaw,
-        teachingAssigned: c.teachingAssigned,
-        registrations: c.regs,
-        regAssignedCount: c.regAssignedCount,
-        units: c.units,
-        status: matched ? 'received' : 'pending'
-      });
-    });
-  });
+    return {
+      id: row.id,
+      ar: assignedAuditsHasAR ? (norm(row.AR) || arName) : arName,
+      trainer_name: norm(row.trainer_name),
+      pair: norm(row.pair),
+      district: norm(row.district),
+      date: norm(row.date),
+      teaching_audio: teachingRaw,
+      teachingAssigned,
+      registrations: regs,
+      regAssignedCount,
+      units,
+      status: units > 0 ? (matched ? 'received' : 'pending') : 'pending'
+    };
+  }).filter(row => row.units > 0);
 
   return rows;
 }
