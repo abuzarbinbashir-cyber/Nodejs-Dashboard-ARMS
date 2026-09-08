@@ -343,7 +343,24 @@
   .gate-error { color: var(--bad-text); font-size: 0.78rem; margin-top: -0.5rem; margin-bottom: 0.75rem; min-height: 1em; }
   .gate-hint { color: var(--muted); font-size: 0.72rem; margin-top: -0.5rem; margin-bottom: 0.75rem; line-height:1.5; }
 
-  .container { max-width: 1880px; width: 98%; margin: 0 auto; padding: 1.75rem 0 3rem; margin-left: calc(var(--sidebar-w) + 1rem); transition: margin-left 0.32s cubic-bezier(.4,0,.2,1); }
+  .container {
+    max-width: 1880px;
+    /* No explicit width here — a block element's default width already
+       fills the space between its margins, so it now sizes itself to
+       "100% of the viewport minus the sidebar gutter" instead of the old
+       98%-of-viewport-PLUS-a-margin combo, which pushed the total past
+       the viewport and forced a page-wide horizontal scrollbar on
+       laptop/PC screens. */
+    margin: 0 1.5rem 3rem calc(var(--sidebar-w) + 1.5rem);
+    padding: 1.75rem 0 3rem;
+    transition: margin-left 0.32s cubic-bezier(.4,0,.2,1);
+  }
+  html, body { overflow-x: hidden; }
+  @media (min-width: 1600px) {
+    /* On big monitors, stop hugging the left edge — center the content
+       instead of stretching margin-right indefinitely. */
+    .container { margin-left: auto; margin-right: auto; padding-left: calc(var(--sidebar-w) + 1.5rem); padding-right: 1.5rem; }
+  }
   .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:1.5rem; flex-wrap:wrap; gap:0.75rem; }
   .topbar h1 { font-size:1.4rem; margin:0; color: var(--text); }
   .grid-gap { display:flex; flex-direction:column; gap:1.5rem; }
@@ -943,14 +960,28 @@ $('f-reset').addEventListener('click', ()=>{ resetFilters(); applyFilters(); });
 
 function applyFilters(){
   const trainer = $('f-trainer').value;
-  const start = $('f-start').value;
-  const end = $('f-end').value;
+  let start = $('f-start').value;
+  let end = $('f-end').value;
   const status = $('f-status').value;
+
+  // If the user only fills in one side of the date range, treat it as a
+  // single-day filter (e.g. picking just a start date now shows only that
+  // date's assigned audits instead of everything from that date onward).
+  if(start && !end) end = start;
+  else if(end && !start) start = end;
+
+  const dateFilterActive = !!(start || end);
 
   const filtered = dataset.filter(row=>{
     if(trainer && normLower(row.trainer_name) !== normLower(trainer)) return false;
-    if(start && row.date && normalizeDate(row.date) < start) return false;
-    if(end && row.date && normalizeDate(row.date) > end) return false;
+    if(dateFilterActive){
+      const rowDate = normalizeDate(row.date);
+      // A row with no usable date can't match a specific date/range, so
+      // it's excluded rather than silently passing through every filter.
+      if(!rowDate) return false;
+      if(start && rowDate < start) return false;
+      if(end && rowDate > end) return false;
+    }
     if(status === 'received' && row.status !== 'received') return false;
     if(status === 'pending' && !(row.teachingAssigned && row.status === 'pending')) return false;
     return true;
