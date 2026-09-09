@@ -188,7 +188,7 @@
     #left-sidebar.mobile-open { transform: translateX(0); }
     #left-sidebar:hover { width: var(--sidebar-open) !important; }
     #mobile-menu-btn { display: block; }
-    #page-container { margin-left: 0 !important; }
+    #page-container { margin-left: 0 !important; max-width: calc(100vw - 3rem) !important; }
     #filter-row { flex-direction: column; }
     .filter-group { min-width: 100%; }
   }
@@ -275,13 +275,18 @@
 
   /* ─── Page container ────────────────────────────── */
   #page-container {
-    max-width: 1600px;
-    width: 98%;
-    margin: 0 auto;
-    margin-left: calc(var(--sidebar-w) + 1rem);
+    /* Belt-and-braces: even if something upstream (browser zoom, an
+       unusual viewport) throws off the margin math, this guarantees the
+       container itself can never be wider than the visible viewport. */
+    max-width: min(1600px, calc(100vw - var(--sidebar-w) - 3rem));
+    margin: 0 1.5rem 3rem calc(var(--sidebar-w) + 1.5rem);
     transition: margin-left 0.32s cubic-bezier(.4,0,.2,1);
     padding: 1.75rem 0 3rem;
     min-height: 100vh;
+  }
+  html, body { overflow-x: hidden; }
+  @media (min-width: 1700px) {
+    #page-container { margin-left: auto; margin-right: auto; padding-left: calc(var(--sidebar-w) + 1.5rem); padding-right: 1.5rem; }
   }
 
   /* ─── Filter bar ────────────────────────────────── */
@@ -290,11 +295,17 @@
   }
   #filter-row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 1rem 1.25rem;
     align-items: end;
   }
+  @media (min-width: 1200px) {
+    #filter-row { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  }
   .filter-group { position: relative; }
+  @media (min-width: 700px) {
+    .filter-group-search { grid-column: span 2; }
+  }
   .filter-label {
     display: block;
     font-size: 0.68rem;
@@ -735,7 +746,7 @@
         <div id="filter-row">
 
             <!-- Search Trainer -->
-            <div class="filter-group" style="min-width:200px;">
+            <div class="filter-group filter-group-search">
                 <label class="filter-label">Search Trainer</label>
                 <div class="filter-search-wrap">
                     <i class="fa-solid fa-magnifying-glass search-icon"></i>
@@ -900,6 +911,20 @@ function normalizeName(v) {
         .toLowerCase()
         .replace(/[_\-]+/g, ' ')
         .replace(/\s+/g, ' ');
+}
+
+// Trainer names in the source data are stored underscore-joined
+// (e.g. "Aakash_Meghwar_STD"). This turns that into readable text for
+// anything shown to a person — search suggestions, dropdown labels,
+// headings, the Word export, the printed report — WITHOUT touching the
+// underlying raw name used as the <option> value / lookup key, so
+// selection and data matching keep working exactly as before.
+function prettyName(v) {
+    return (v || '')
+        .toString()
+        .replace(/[_\-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1168,7 +1193,7 @@ function populateFilters() {
 
     const trainSel = document.getElementById('trainerSelect');
     trainSel.innerHTML = '<option value="" disabled selected>Select Trainer</option>';
-    allTrainers.forEach(t => trainSel.appendChild(new Option(t, t)));
+    allTrainers.forEach(t => trainSel.appendChild(new Option(prettyName(t), t)));
     trainSel.disabled = allTrainers.length === 0;
 }
 
@@ -1204,12 +1229,14 @@ function bindFilters() {
         if (!term) { suggDiv.style.display = 'none'; refreshTrainerList(); return; }
 
         const candidateNames = currentFilteredTrainerNames();
-        const matches = candidateNames.filter(n => n.toLowerCase().includes(term)).slice(0, 12);
+        const matches = candidateNames.filter(n =>
+            n.toLowerCase().includes(term) || prettyName(n).toLowerCase().includes(term)
+        ).slice(0, 12);
         matches.forEach(name => {
             const div = document.createElement('div');
-            div.textContent = name;
+            div.textContent = prettyName(name);
             div.addEventListener('click', () => {
-                searchBox.value = name;
+                searchBox.value = prettyName(name);
                 trainSel.value  = name;
                 suggDiv.style.display = 'none';
                 renderTimeline(name);
@@ -1231,7 +1258,7 @@ function bindFilters() {
     trainSel.addEventListener('change', () => {
         const v = trainSel.value;
         if (v) {
-            searchBox.value = v;
+            searchBox.value = prettyName(v);
             renderTimeline(v);
         }
     });
@@ -1266,7 +1293,7 @@ function refreshTrainerList() {
     const trainers = currentFilteredTrainerNames();
 
     trainSel.innerHTML = '<option value="" disabled selected>Select Trainer</option>';
-    trainers.forEach(t => trainSel.appendChild(new Option(t, t)));
+    trainers.forEach(t => trainSel.appendChild(new Option(prettyName(t), t)));
     trainSel.disabled = trainers.length === 0;
 
     // If the trainer currently shown no longer matches the new
@@ -1307,7 +1334,7 @@ function renderTimeline(trainerName) {
     const latestReviewer = records.length ? (records[0].Audio_reviewer_name || '—') : '—';
     renderTrainerInfo(trainerName, meta, latestReviewer);
 
-    document.getElementById('timeline-title').textContent = trainerName + ' · Fact Sheet Timeline';
+    document.getElementById('timeline-title').textContent = prettyName(trainerName) + ' · Fact Sheet Timeline';
     document.getElementById('timeline-count').textContent =
         records.length === 0 ? 'No matching records' : `${records.length} review${records.length !== 1 ? 's' : ''}`;
 
@@ -1404,7 +1431,7 @@ function renderTrainerInfo(name, meta, latestReviewer) {
     const grid  = document.getElementById('trainer-info-grid');
 
     const items = [
-        ['Trainer Name',         name],
+        ['Trainer Name',         prettyName(name)],
         ['CNIC',                 meta.cnic],
         ['Province',             meta.province],
         ['District',             meta.district],
@@ -1532,7 +1559,7 @@ function exportToWord(trainerName, records, meta, latestReviewer) {
                     spacing: { after: 120 }
                 }),
                 new Paragraph({
-                    children: [new TextRun({ text: trainerName, bold: true, size: 40, font: 'Calibri' })],
+                    children: [new TextRun({ text: prettyName(trainerName), bold: true, size: 40, font: 'Calibri' })],
                     alignment: AlignmentType.CENTER,
                     spacing: { after: 180 }
                 }),
@@ -1693,7 +1720,7 @@ function printDistrictReport() {
             <div class="print-page">
                 <div style="text-align:center; border-bottom: 2px solid #000; margin-bottom: 20px; padding-bottom: 10px;">
                     <h2 style="margin:0; text-transform: uppercase;">SSPA AR Fact Sheet</h2>
-                    <h1 style="margin:10px 0; font-size: 22pt;">${tName}</h1>
+                    <h1 style="margin:10px 0; font-size: 22pt;">${prettyName(tName)}</h1>
                     <p style="font-size: 10pt; margin: 2px;">
                         <strong>CNIC:</strong> ${meta.cnic || '—'} |
                         <strong>Reviewer:</strong> ${reviewer} |
