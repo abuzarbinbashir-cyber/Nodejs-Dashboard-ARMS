@@ -599,27 +599,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 /* ============================================================================
-   ARMS Dashboard — frontend only. All data comes from the Node.js/Express
-   API (server.js + db.js + routes/) instead of an in-browser SQLite file.
-   The server reads ARMS_Data.db directly off disk, and is the single
-   source of truth for every matching rule (AR normalization, review
-   matching, date normalization, placeholder detection, etc.) — see
-   db.js for the authoritative rule list. This file only renders what the
-   API returns and handles login/session state.
-
-   AUTH:
-     - Typing "User" then the password -> POST /api/auth/login-admin.
-       The password is checked ONLY on the server (see routes/auth.js /
-       .env) — it is never present in this file or any response, so it
-       can't be read out of "view source" the way a client-side-only check
-       could be.
-     - Typing "AR" or "ar" -> no password; the actual AR name is submitted
-       via POST /api/auth/login-ar, validated server-side against the real
-       AR list, and the session is pinned to that exact AR. The server
-       enforces this on every /api/audits call — a restricted user cannot
-       view another AR's data by editing the URL.
-     - GET /api/auth/session lets a page refresh resume the existing login
-       (via the session cookie) without forcing a re-login.
+   
    ========================================================================== */
 
 const $ = (id) => document.getElementById(id);
